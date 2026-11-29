@@ -1,0 +1,49 @@
+{
+  "schema": "phikernel.native.specification-freeze.v1",
+  "candidate": "native-r0.3",
+  "controlling_specification": "docs/native/OPERATION_INDEPENDENCE_NATIVE.md",
+  "specification_sha256": "8d6add97ff548f6b63d78b20891f0a2b4be12f561fb199a519e0d98743eb4ffe",
+  "additive_specification": "docs/native/R03_SPEC.md",
+  "additive_specification_sha256": "3cbe0be459fe10c341c330a8081edd23b652cbdf43776ffb5599729ebd39298e",
+  "kernel_baseline": "72850ca7f5b2455a97bd615cb3a5035838e27dfc",
+  "phios_baseline": "a54ac592239dd07c4e271457ca8f400a11a4ecd4",
+  "master": 34,
+  "phase_trackers": [
+    38,
+    39,
+    40
+  ],
+  "baseline_ci_verified": true,
+  "baseline_workflows": [
+    46239336195,
+    46239336146,
+    46239219424,
+    46239219384,
+    46239226392,
+    46239226358
+  ],
+  "authority_order": [
+    "current explicit operator instruction",
+    "retained nine-phase mission and accepted amendments",
+    "repository boundary instructions",
+    "reversible implementation choices"
+  ],
+  "authorized": [
+    "native implementation and dependency preparation",
+    "disposable QEMU and software TPM tests",
+    "isolated branches and draft pull requests",
+    "exact-head CI and repair",
+    "portable normalized integration contracts"
+  ],
+  "unauthorized": [
+    "merge without established authorization",
+    "physical disks or bare-metal installation",
+    "release qualification",
+    "automatic authority expansion",
+    "Defense Factory"
+  ],
+  "dependencies": "native/r03/dependencies.json",
+  "dependency_scope": "Pinned no_std crypto in independent R0.3 Cargo project; prior Cargo project remains dependency-free",
+  "hardware_qualified": false,
+  "release_qualified": false
+}

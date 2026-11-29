@@ -130,3 +130,31 @@ pub fn exit(code: u32) -> ! {
         }
     }
 }
+
+pub struct BootSetting {bytes:[u8;64],length:usize}
+impl BootSetting {pub fn as_slice(&self)->&[u8]{&self.bytes[..self.length]}}
+/// Separate bounded reference-case selector. It does not alter nonce parsing.
+pub fn boot_setting(name:&[u8])->Option<BootSetting>{
+    if name.is_empty() || name.len()>55{return None;}
+    unsafe{
+        out16(0x510,0x19);let mut count=0u32;for _ in 0..4{count=count<<8|in8(0x511)as u32;}if count>256{return None;}
+        for _ in 0..count{
+            let mut entry=[0u8;64];for b in &mut entry{*b=in8(0x511);}
+            if entry[8..8+name.len()]!=*name || entry[8+name.len()]!=0{continue;}
+            let length=u32::from_be_bytes(entry[..4].try_into().ok()?)as usize;if length==0 || length>64{return None;}
+            out16(0x510,u16::from_be_bytes(entry[4..6].try_into().ok()?));let mut bytes=[0;64];for b in &mut bytes[..length]{*b=in8(0x511);}
+            let length=if bytes[length-1]==0{length-1}else{length};if length==0 || !bytes[..length].iter().all(|b|b.is_ascii_alphanumeric() || *b==b'-'){return None;}
+            return Some(BootSetting{bytes,length});
+        }
+    }None
+}
+
+/// Exact binary boot input; caller bounds the accepted object and authenticates it.
+pub fn boot_file(name:&[u8],out:&mut[u8])->Option<usize>{
+    if name.is_empty() || name.len()>55 || out.len()>4096{return None;}
+    unsafe{out16(0x510,0x19);let mut count=0u32;for _ in 0..4{count=count<<8|in8(0x511)as u32;}if count>256{return None;}
+        for _ in 0..count{let mut e=[0;64];for b in &mut e{*b=in8(0x511);}if e[8..8+name.len()]!=*name || e[8+name.len()]!=0{continue;}
+            let n=u32::from_be_bytes(e[..4].try_into().ok()?)as usize;if n==0 || n>out.len(){return None;}out16(0x510,u16::from_be_bytes(e[4..6].try_into().ok()?));for b in &mut out[..n]{*b=in8(0x511);}return Some(n);
+        }
+    }None
+}

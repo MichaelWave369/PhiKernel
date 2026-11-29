@@ -290,6 +290,11 @@ impl<const N: usize> Scheduler<N> {
         };
         Ok(())
     }
+    /// An asynchronous device failure may revoke a runnable or blocked driver.
+    pub fn cancel(&mut self, i: usize, fault: bool) -> Result<(), Error> {
+        if i>=N || !matches!(self.states[i],State::Running|State::Runnable|State::Blocked) { return Err(Error::State); }
+        self.states[i]=if fault {State::Faulted}else{State::Terminated};Ok(())
+    }
     pub fn tick(&mut self, current: Option<usize>) -> Result<(), Error> {
         self.ticks = self.ticks.checked_add(1).ok_or(Error::Exhausted)?;
         if let Some(i) = current {
@@ -379,6 +384,13 @@ mod tests {
         assert_eq!(c.cleanup(1), 1);
         assert_eq!(c.cleanup(2), 1);
         assert_eq!(c.live(), 0);
+    }
+    #[test]
+    fn asynchronous_driver_cancellation_preserves_unrelated_running_task() {
+        let mut s=Scheduler::<3>::new();s.admit(0).unwrap();s.admit(1).unwrap();s.admit(2).unwrap();
+        assert_eq!(s.choose(),Some(0));s.block(0).unwrap();assert_eq!(s.choose(),Some(1));
+        s.cancel(0,true).unwrap();s.cancel(2,true).unwrap();assert_eq!(s.states[1],State::Running);s.tick(Some(1)).unwrap();s.ready(1).unwrap();assert_eq!(s.choose(),Some(1));
+        assert_eq!(s.ready(0),Err(Error::State));assert_eq!(s.cancel(2,true),Err(Error::State));assert_eq!(s.cancel(9,true),Err(Error::State));
     }
     #[test]
     fn round_robin_accounts_preemption_block_wake_and_fault() {

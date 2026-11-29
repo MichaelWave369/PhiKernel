@@ -10,15 +10,17 @@ PhiKernel began as an anchored local runtime for identity, encrypted continuity,
 
 ### Independent native-kernel research
 
-The separate [Native PhiKernel R0 candidate](native/README.md) boots original
-Rust `no_std` code in a UEFI/QEMU VM without a Linux guest. It demonstrates
-bounded frame ownership, supervisor page protections/faults and xAPIC timer
-interrupts. It has no native user processes, filesystem, desktop or inference
-runtime and does not replace the operator's OS. The Python v0.2 runtime above
-retains its current host and public boundaries.
+The separate [Native PhiKernel R0.3 candidate](native/README.md) boots original
+Rust `no_std` code through UEFI/QEMU without a Linux guest. Bounded ring-3
+processes, memory protection, preemption and IPC extend into a general bounded
+filesystem and isolated VirtIO block service, with VT-d fault tests and signed
+user-application update/rollback experiments. These are virtual reference
+workloads, not a desktop, production updater or release. The Python runtime
+retains its existing host and constitutional boundaries; inference stays outside
+privileged native execution.
 
 See the [nine-phase matrix](docs/native/PROGRESS.md),
-[architecture](docs/native/ARCHITECTURE.md) and
+[current architecture](docs/native/ARCHITECTURE_R03.md) and
 [mission tracker #34](https://github.com/MichaelWave369/PhiKernel/issues/34).
 
 ---

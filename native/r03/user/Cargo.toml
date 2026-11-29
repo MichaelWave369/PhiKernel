@@ -1,0 +1,34 @@
+[package]
+name = "phikernel-native-services"
+version = "0.3.0"
+edition = "2021"
+publish = false
+[lib]
+path = "src/lib.rs"
+[[bin]]
+name = "phi3-driver"
+path = "src/driver.rs"
+[[bin]]
+name = "phi3-storage"
+path = "src/storage.rs"
+[[bin]]
+name = "phi3-client"
+path = "src/client.rs"
+[[bin]]
+name = "phi3-probe"
+path = "src/probe.rs"
+[[bin]]
+name = "phi3-application1"
+path = "src/application1.rs"
+[[bin]]
+name = "phi3-application2"
+path = "src/application2.rs"
+[dependencies]
+phikernel-native-r03 = { path = ".." }
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+[workspace]

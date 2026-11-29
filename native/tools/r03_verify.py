@@ -1,0 +1,537 @@
+"""Closed R0.3 execution contract, with CPU identity and resource replay.
+
+The trusted host, compiler and VM are explicit assumptions. User reports alone
+do not establish privilege transitions, IOMMU containment or disk persistence.
+"""
+
+from collections import Counter
+from contracts import strict_json
+
+CASES = {
+    "format": 1,
+    "restart": 2,
+    "interrupt": 3,
+    "recover": 4,
+    "corrupt": 5,
+    "driver-fault": 6,
+    "dma-fault": 7,
+    "recovery": 8,
+    "update": 9,
+    "rollback": 10,
+    "rollback-replay": 11,
+    "rollback-wrong-nonce": 12,
+    "disk-rollback": 13,
+}
+# i=integer (never bool), b=boolean, s=string. Unknown fields/events fail closed.
+FIELDS = {
+    "boot": "source_sha256:s commit:s mode:s nonce:s",
+    "memory_map": "descriptors:i descriptor_size:i descriptor_version:i conventional_pages:i attempt:i",
+    "exit_boot_services": "attempt:i status:i",
+    "kernel_entry": "firmware_services_available:b linux_present:b",
+    "cpu": "long_mode:b nx:b apic:b",
+    "owned_context": "gdtr:i tr:i cs:i rsp:i stack_low:i stack_high:i guard_pages:i firmware_stack:b firmware_gdt:b",
+    "stack_guard": "address:i error:i ist:i recovered:b",
+    "r03_acpi_table": "signature:i address:i bytes:i",
+    "r03_dmar_structure": "kind:i bytes:i flags:i segment:i",
+    "r03_dmar_scope": "kind:i bytes:i start_bus:i device:i function:i",
+    "r03_acpi_dmar": "table:i register_base:i segment:i include_all:b device_scoped:b bdf:i checksum_valid:b",
+    "r03_pci_device": "bdf:i vendor:i device_id:i root_functions:i mmio_pages:i msix_table_private:b",
+    "r03_iommu": "register_base:i cap:i ecap:i translation_enabled:b interrupt_remapping:b compatibility_interrupts:b address_bits:i default_deny:b",
+    "r03_device_grant": "bdf:i owner:i generation:i dma_pages:i iova:i irq:i iommu:b interrupt_remapping:b",
+    "r03_process_admit": "slot:i pid:i uid:i root:i entry:i rights:i image_sha256:s signature_verified:b",
+    "r03_services_start": "case:i processes:i kernel_handles_files:b kernel_drives_block_queue:b models_privileged:b",
+    "r03_dispatch": "previous:i next:i ready_mask:i tick:i reason:s",
+    "r03_tick": "slot:i pid:i tick:i runnable_mask:i",
+    "r03_wake": "slot:i kind:s tick:i",
+    "r03_user_report": "slot:i pid:i code:i a:i b:i cs:i root:i tick:i",
+    "r03_block": "slot:i kind:s tick:i",
+    "r03_irq": "vector:i generation:i owner:i tick:i",
+    "r03_syscall_denied": "slot:i number:i result:i",
+    "r03_ipc": "sender:i receiver:i operation:i request:i tick:i",
+    "r03_process_finish": "slot:i pid:i state:s reason:s pages_reclaimed:i owner_pages:i cpu_ticks:i tick:i",
+    "r03_user_fault": "slot:i pid:i vector:i error:i address:i rip:i cs:i root:i",
+    "r03_device_revoke": "bdf:i generation:i dma_pages_reclaimed:i bus_master_disabled:b translations_invalidated:b",
+    "r03_driver_restart": "generation:i fresh_pid:i preauthorized_budget:i old_grants_restored:b",
+    "r03_dma_fault": "sid:i iova:i reason:i canary_preserved:b",
+    "r03_accounting": "cpu_ticks:i idle_ticks:i total_ticks:i max_ready_wait:i starvation_bound:i",
+    "r03_complete": "case:i ticks:i device_irqs:i driver_restarts:i driver_faults:i baseline_frames:i final_frames:i kernel_canary_preserved:b hardware_qualified:b release_qualified:b",
+    "r03_power_cut": "generation:i data_bytes:i commit_written:b authority_restored:b",
+    "r03_tpm_command": "command:i response:i bytes:i",
+    "r03_tpm_state": "floor:i rollback_usage:i nv_orderly:b disk_independent:b physical_tpm_qualified:b",
+    "r03_security_floor": "floor:i counter_readback:b",
+    "r03_rollback_consumed": "usage:i floor_unchanged:i readonly:b",
+    "r03_rollback_reject": "reason:s floor:i usage:i activated:b",
+    "r03_image_activate": "pid:i root:i entry:i epoch:i floor:i uid:i rights:i image_sha256:s signature_verified:b rollback_authorized:b key_scope:s",
+    "r03_image_reject": "actor:i reason:s activated:b",
+    "panic": "code:s",
+}
+
+
+def require(condition: bool, reason: str) -> None:
+    if not condition:
+        raise ValueError(reason)
+
+
+def verify(
+    raw: str, manifest: dict, nonce: str, case: str, returncode: int, timed_out: bool
+) -> list[dict]:
+    require(
+        case in CASES and manifest["mode"] in ("r03", "r03-recovery"),
+        "wrong reference case",
+    )
+    require(
+        not timed_out and len(raw) <= 16 * 1024 * 1024,
+        "timeout or unbounded transcript",
+    )
+    events = []
+    for line in raw.splitlines():
+        if not line.startswith("PHI "):
+            continue
+        event = strict_json(line[4:])
+        require(type(event) is dict, "invalid event object")
+        name = event.get("event")
+        require(type(name) is str and name in FIELDS, "unknown native event")
+        description = FIELDS[name]
+        if name == "r03_image_reject" and event.get("reason") == "ROLLBACK_FLOOR":
+            description += " epoch:i floor:i"
+        fields = dict(item.split(":") for item in description.split())
+        fields.update(schema="i", seq="i", event="s")
+        require(set(event) == set(fields), "event fields differ: " + name)
+        require(
+            all(
+                type(event[key]) is {"i": int, "b": bool, "s": str}[kind]
+                for key, kind in fields.items()
+            ),
+            "event type differs",
+        )
+        require(
+            event["schema"] == 1 and event["seq"] == len(events),
+            "nonconsecutive native event",
+        )
+        require(len(events) < 100000, "too many native events")
+        events.append(event)
+    require(bool(events) and events[0]["event"] == "boot", "no native boot")
+    first = events[0]
+    require(
+        all(
+            first[k] == v
+            for k, v in (
+                ("commit", manifest["commit"]),
+                ("source_sha256", manifest["source_sha256"]),
+                ("mode", manifest["mode"]),
+                ("nonce", nonce),
+            )
+        ),
+        "source/image/challenge identity mismatch",
+    )
+    by_name = {}
+    for event in events:
+        by_name.setdefault(event["event"], []).append(event)
+
+    def one(name):
+        result = by_name.get(name, [])
+        require(len(result) == 1, "missing or duplicate " + name)
+        return result[0]
+
+    require(one("exit_boot_services")["status"] == 0, "firmware handoff failed")
+    require(
+        one("kernel_entry")["firmware_services_available"] is False
+        and one("kernel_entry")["linux_present"] is False,
+        "wrong substrate",
+    )
+    require(
+        all(one("cpu")[key] is True for key in ("long_mode", "nx", "apic")),
+        "missing CPU features",
+    )
+    context = one("owned_context")
+    require(
+        context["cs"] == 8
+        and context["tr"] == 40
+        and context["guard_pages"] == 8
+        and context["firmware_gdt"] is False
+        and context["firmware_stack"] is False
+        and context["stack_low"] <= context["rsp"] < context["stack_high"],
+        "unowned architectural context",
+    )
+    guards = by_name.get("stack_guard", [])
+    require(
+        len(guards) == 8
+        and len({e["address"] for e in guards}) == 8
+        and all(e["error"] == 0 and e["recovered"] is True for e in guards),
+        "missing actual stack guard faults",
+    )
+    iommu = one("r03_iommu")
+    require(
+        iommu["translation_enabled"] is True
+        and iommu["interrupt_remapping"] is True
+        and iommu["default_deny"] is True
+        and iommu["compatibility_interrupts"] is False
+        and iommu["address_bits"] == 39,
+        "DMA/interrupt remapping absent",
+    )
+    device = one("r03_pci_device")
+    require(
+        (device["bdf"], device["vendor"], device["device_id"], device["mmio_pages"])
+        == (40, 6900, 4162, 4)
+        and device["msix_table_private"] is True,
+        "wrong isolated device",
+    )
+    services = one("r03_services_start")
+    require(
+        services["case"] == CASES[case]
+        and services["processes"] == 6
+        and all(
+            services[k] is False
+            for k in (
+                "kernel_handles_files",
+                "kernel_drives_block_queue",
+                "models_privileged",
+            )
+        ),
+        "incorrect service boundary",
+    )
+    tasks = {}
+    live = set()
+    cpu = Counter()
+    ticks = 0
+    idle = 0
+    grants = {}
+    revoked = set()
+    reports = []
+    application_epochs = []
+    roles = {
+        0: "driver",
+        1: "storage",
+        2: "client",
+        3: "probe",
+        4: "compute",
+        6: "hardwareprobe",
+    }
+    for event in events:
+        name = event["event"]
+        if name in ("r03_process_admit", "r03_image_activate"):
+            app = name == "r03_image_activate"
+            slot = 5 if app else event["slot"]
+            require(
+                (slot == 5 if app else slot in roles) and slot not in live,
+                "duplicate live process admission",
+            )
+            role = "application" + str(event["epoch"]) if app else roles[slot]
+            expected = manifest["native_services"].get(role)
+            require(
+                expected is not None
+                and event["signature_verified"] is True
+                and event["image_sha256"] == expected["image_sha256"]
+                and event["rights"] == expected["rights"]
+                and event["uid"] == expected["uid"],
+                "unverified executable or expanded warrant",
+            )
+            require(
+                event["root"] % 4096 == 0
+                and event["root"] > 0
+                and 0x401000 <= event["entry"] < 0xB00000,
+                "invalid ELF context",
+            )
+            require(
+                all(event["root"] != tasks[n]["root"] for n in live),
+                "live processes share a root",
+            )
+            tasks[slot] = event
+            live.add(slot)
+            if app:
+                require(
+                    event["key_scope"] == "PUBLIC_DEVELOPMENT_TEST_ROOT",
+                    "wrong signing scope",
+                )
+                application_epochs.append(event["epoch"])
+        elif name == "r03_device_grant":
+            generation = event["generation"]
+            require(
+                generation == len(grants) + 1
+                and event["bdf"] == 40
+                and event["dma_pages"] == 32
+                and event["iova"] == 0x10000000
+                and event["irq"] == 65
+                and event["iommu"] is True
+                and event["interrupt_remapping"] is True,
+                "expanded or duplicate device grant",
+            )
+            require(
+                not grants or generation - 1 in revoked,
+                "old device authority survived restart",
+            )
+            grants[generation] = event["owner"]
+        elif name == "r03_device_revoke":
+            generation = event["generation"]
+            require(
+                generation in grants
+                and generation not in revoked
+                and event["dma_pages_reclaimed"] == 32
+                and event["bus_master_disabled"] is True
+                and event["translations_invalidated"] is True,
+                "incomplete device revocation",
+            )
+            revoked.add(generation)
+        elif name == "r03_tick":
+            ticks += 1
+            require(
+                event["tick"] == ticks and 0 <= event["runnable_mask"] < 256,
+                "tick sequence mismatch",
+            )
+            slot = event["slot"]
+            if slot == -1:
+                require(event["pid"] == 0, "idle billed to process")
+                idle += 1
+            else:
+                require(
+                    slot in live and event["pid"] == tasks[slot]["pid"],
+                    "CPU accounting charged wrong process",
+                )
+                cpu[event["pid"]] += 1
+        elif name == "r03_user_report":
+            slot = event["slot"]
+            require(
+                slot in live
+                and event["pid"] == tasks[slot]["pid"]
+                and event["root"] == tasks[slot]["root"]
+                and event["cs"] == 27
+                and event["tick"] == ticks,
+                "user report lacks actual trap identity",
+            )
+            require(
+                event["code"] not in (0xFEE, 0xFFF, 0xF01, 0xF02),
+                "user program assertion or IPC failure",
+            )
+            if event["code"] == 0x350:
+                require(
+                    slot == 5 and event["a"] == tasks[slot]["epoch"],
+                    "application epoch behavior mismatch",
+                )
+            reports.append(event)
+        elif name == "r03_user_fault":
+            slot = event["slot"]
+            require(
+                slot in live
+                and event["pid"] == tasks[slot]["pid"]
+                and event["root"] == tasks[slot]["root"]
+                and event["cs"] == 27
+                and 0x401000 <= event["rip"] < 0xB00000,
+                "fault lacks CPU context",
+            )
+            require(
+                (
+                    slot == 3
+                    and (event["vector"], event["error"], event["address"])
+                    == (14, 4, 0xC00000)
+                )
+                or (slot == 6 and event["vector"] == 13 and event["error"] == 0)
+                or (slot == 0 and case == "driver-fault" and event["vector"] == 6),
+                "unexpected user fault",
+            )
+        elif name == "r03_irq":
+            require(
+                event["vector"] == 65
+                and event["generation"] in grants
+                and event["generation"] not in revoked
+                and event["owner"] == grants[event["generation"]],
+                "interrupt delegated outside current device domain",
+            )
+        elif name == "r03_process_finish":
+            slot = event["slot"]
+            require(
+                slot in live
+                and event["pid"] == tasks[slot]["pid"]
+                and event["cpu_ticks"] == cpu[event["pid"]]
+                and event["owner_pages"] == 0
+                and event["pages_reclaimed"] > 0
+                and event["state"] in ("TERMINATED", "FAULTED"),
+                "unreclaimed or unaccounted process",
+            )
+            if slot == 0:
+                require(
+                    len(revoked) == len(grants),
+                    "driver memory freed before DMA revocation",
+                )
+            live.remove(slot)
+    if case == "interrupt":
+        end = events[-1]
+        require(
+            returncode == 33
+            and end["event"] == "r03_power_cut"
+            and end["generation"] == 3
+            and end["commit_written"] is False
+            and end["authority_restored"] is False
+            and "r03_complete" not in by_name,
+            "not an interrupted transaction",
+        )
+        return events
+    if case == "corrupt":
+        require(
+            returncode == 35
+            and events[-1].get("code") == "R03_FILESYSTEM_CORRUPTION_REJECTED"
+            and any(e["code"] == 0x32F and e["slot"] == 1 for e in reports)
+            and "r03_complete" not in by_name,
+            "corrupt volume accepted",
+        )
+        return events
+    require(
+        returncode == 33
+        and events[-1]["event"] == "r03_complete"
+        and "panic" not in by_name
+        and not live,
+        "no complete native teardown",
+    )
+    end = one("r03_complete")
+    require(
+        end["case"] == CASES[case]
+        and end["baseline_frames"] == end["final_frames"]
+        and end["kernel_canary_preserved"] is True
+        and end["hardware_qualified"] is False
+        and end["release_qualified"] is False,
+        "resource leak or unearned promotion",
+    )
+    require(
+        end["device_irqs"] == len(by_name.get("r03_irq", [])) > 0
+        and grants.keys() == revoked,
+        "unaccounted device interrupt or grant",
+    )
+    accounting = one("r03_accounting")
+    require(
+        accounting["cpu_ticks"] == sum(cpu.values())
+        and accounting["idle_ticks"] == idle
+        and accounting["total_ticks"] == ticks == end["ticks"]
+        and sum(cpu.values()) + idle == ticks
+        and accounting["max_ready_wait"] <= accounting["starvation_bound"] == 8,
+        "accounting or starvation bound mismatch",
+    )
+    require(
+        any(e["code"] == 0x330 and e["slot"] == 2 for e in reports)
+        and any(
+            e["code"] == 0x311
+            and e["slot"] == 4
+            and e["a"] == 4
+            and e["b"] == 12499997651552
+            for e in reports
+        ),
+        "unrelated process did not complete",
+    )
+    require(
+        any(e["code"] == 0x325 and e["a"] == 102 and e["b"] >= 1 for e in reports),
+        "no real file handle reclamation",
+    )
+    require(
+        any(
+            e["slot"] == 3 and e["number"] == 10 and e["result"] == -13
+            for e in by_name.get("r03_syscall_denied", [])
+        ),
+        "unauthorized update not rejected",
+    )
+    require(
+        any(e["slot"] == 3 for e in by_name.get("r03_user_fault", [])),
+        "no CPU hardware-access denial",
+    )
+    require(
+        any(
+            e["slot"] == 6 and e["vector"] == 13
+            for e in by_name.get("r03_user_fault", [])
+        ),
+        "no CPU PCI-configuration denial",
+    )
+    fault_case = case in ("driver-fault", "dma-fault")
+    require(
+        end["driver_restarts"] == end["driver_faults"] == int(fault_case),
+        "wrong fault containment result",
+    )
+    if fault_case:
+        restart = one("r03_driver_restart")
+        require(
+            restart["generation"] == 2
+            and restart["fresh_pid"] == 1100
+            and restart["preauthorized_budget"] == 1
+            and restart["old_grants_restored"] is False,
+            "recovered data restored device authority",
+        )
+    if case == "dma-fault":
+        fault = one("r03_dma_fault")
+        require(
+            fault["sid"] == 40
+            and fault["reason"] != 0
+            and fault["canary_preserved"] is True
+            and not 0x10000000 <= fault["iova"] < 0x10020000,
+            "no out-of-domain DMA denial",
+        )
+    if case in (
+        "recover",
+        "recovery",
+        "rollback",
+        "rollback-replay",
+        "rollback-wrong-nonce",
+        "disk-rollback",
+    ):
+        require(
+            any(e["code"] == 0x320 and e["b"] == 1 for e in reports),
+            "recovery was writable",
+        )
+    if case in (
+        "update",
+        "rollback",
+        "rollback-replay",
+        "rollback-wrong-nonce",
+        "disk-rollback",
+    ):
+        tpm = one("r03_tpm_state")
+        require(
+            tpm["disk_independent"] is True
+            and tpm["nv_orderly"] is False
+            and tpm["physical_tpm_qualified"] is False,
+            "unqualified rollback boundary",
+        )
+        if case == "update":
+            require(
+                (tpm["floor"], tpm["rollback_usage"]) == (1, 1)
+                and application_epochs == [1, 2]
+                and one("r03_security_floor")["floor"] == 2,
+                "signed update did not advance persistent floor",
+            )
+            require(
+                {"Signature", "Image", "ROLLBACK_FLOOR"}
+                <= {e["reason"] for e in by_name.get("r03_image_reject", [])},
+                "missing signature/image/downgrade rejection",
+            )
+        elif case == "disk-rollback":
+            require(
+                (tpm["floor"], tpm["rollback_usage"]) == (2, 1)
+                and not application_epochs
+                and any(
+                    e["reason"] == "ROLLBACK_FLOOR"
+                    and e["epoch"] == 1
+                    and e["floor"] == 2
+                    for e in by_name.get("r03_image_reject", [])
+                ),
+                "old disk bypassed retained TPM floor",
+            )
+        elif case == "rollback":
+            require(
+                (tpm["floor"], tpm["rollback_usage"]) == (2, 1)
+                and application_epochs == [1]
+                and one("r03_rollback_consumed")["usage"] == 2
+                and one("r03_rollback_consumed")["floor_unchanged"] == 2,
+                "rollback not authorized once",
+            )
+        else:
+            require(
+                (tpm["floor"], tpm["rollback_usage"])
+                == (2, 1 if case == "rollback-wrong-nonce" else 2)
+                and not application_epochs
+                and "r03_rollback_consumed" not in by_name,
+                "replayed rollback ticket activated",
+            )
+        if case not in ("update", "disk-rollback"):
+            require(
+                any(
+                    e["reason"] == "Replay" and e["activated"] is False
+                    for e in by_name.get("r03_rollback_reject", [])
+                ),
+                "rollback replay not rejected",
+            )
+    return events

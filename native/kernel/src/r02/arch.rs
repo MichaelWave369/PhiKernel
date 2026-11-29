@@ -23,7 +23,8 @@ impl<const N: usize> Stack<N> {
         high: [0; 4096],
     };
 }
-static mut BOOT: Stack<65536> = Stack::ZERO;
+const BOOT_BYTES:usize=if cfg!(phikernel_r03) {262144} else {65536};
+static mut BOOT: Stack<BOOT_BYTES> = Stack::ZERO;
 static mut IRQ: Stack<32768> = Stack::ZERO;
 static mut EXCEPTION: Stack<16384> = Stack::ZERO;
 static mut EMERGENCY: Stack<8192> = Stack::ZERO;
@@ -238,6 +239,9 @@ phi2_trap_common:
     PHI2_VECTOR phi2_simd, 19, 0
     PHI2_VECTOR phi2_control, 21, 1
     PHI2_VECTOR phi2_timer, 32, 0
+    PHI2_VECTOR phi3_storage_irq, 65, 0
+    PHI2_VECTOR phi3_network_irq, 66, 0
+    PHI2_VECTOR phi3_input_irq, 67, 0
     PHI2_VECTOR phi2_syscall, 128, 0
     PHI2_VECTOR phi2_default, 254, 0
     .globl phi2_spurious
@@ -320,7 +324,7 @@ pub fn guards() -> [u64; 8] {
     let d = core::ptr::addr_of!(EMERGENCY) as u64;
     [
         b,
-        b + 4096 + 65536,
+        b + 4096 + BOOT_BYTES as u64,
         i,
         i + 4096 + 32768,
         e,
@@ -330,7 +334,7 @@ pub fn guards() -> [u64; 8] {
     ]
 }
 pub fn boot_top() -> u64 {
-    core::ptr::addr_of!(BOOT) as u64 + 4096 + 65536
+    core::ptr::addr_of!(BOOT) as u64 + 4096 + BOOT_BYTES as u64
 }
 pub fn setup() {
     // SAFETY: static loader-owned tables/stacks, CPU0, interrupts remain disabled.
@@ -471,11 +475,11 @@ pub fn evidence() {
         || tr != 40
         || cs != 8
         || rsp >= boot_top()
-        || rsp < boot_top() - 65536
+        || rsp < boot_top() - BOOT_BYTES as u64
     {
         fail("R02_OWNED_TABLE_STACK_EVIDENCE");
     }
-    emit("owned_context", format_args!(",\"gdtr\":{},\"tr\":{},\"cs\":{},\"rsp\":{},\"stack_low\":{},\"stack_high\":{},\"guard_pages\":8,\"firmware_stack\":false,\"firmware_gdt\":false",base,tr,cs,rsp,boot_top()-65536,boot_top()));
+    emit("owned_context", format_args!(",\"gdtr\":{},\"tr\":{},\"cs\":{},\"rsp\":{},\"stack_low\":{},\"stack_high\":{},\"guard_pages\":8,\"firmware_stack\":false,\"firmware_gdt\":false",base,tr,cs,rsp,boot_top()-BOOT_BYTES as u64,boot_top()));
 }
 pub fn return_to(frame: *const Frame, root: u64, fx: *const Fx) -> *const Return {
     // SAFETY: descriptor consumed before next interrupt; interrupts are disabled.
@@ -581,4 +585,19 @@ pub fn stop_timer() {
         ((APIC + 0x320) as *mut u32).write_volatile(1 << 16);
         ((APIC + 0x380) as *mut u32).write_volatile(0);
     }
+}
+#[cfg(phikernel_r03)]
+pub fn install_device_irqs() {
+    extern "efiapi" { fn phi3_storage_irq(); fn phi3_network_irq(); fn phi3_input_irq(); }
+    unsafe {
+        let idt=core::ptr::addr_of_mut!(IDT).cast::<Gate>();
+        for (vector,handler) in [(65,phi3_storage_irq as *const()),(66,phi3_network_irq as *const()),(67,phi3_input_irq as *const())] {
+            idt.add(vector).write(Gate::new(handler as usize,vector));
+        }
+    }
+}
+#[cfg(phikernel_r03)]
+pub fn timer_interval(count:u32) {
+    if !(10000..=10000000).contains(&count) { fail("R03_TIMER_BOUND"); }
+    unsafe { ((APIC+0x380) as *mut u32).write_volatile(count); }
 }

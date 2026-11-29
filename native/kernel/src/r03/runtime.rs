@@ -1,0 +1,1224 @@
+//! Deterministic native service IPC and revocable device lifecycle.
+use super::{
+    device::{Device, Iommu, BDF},
+    memory::{Memory, Space},
+};
+use crate::{emit, fail, io, r02::arch};
+use core::fmt;
+use phikernel_native::mechanisms::{Scheduler, State};
+use phikernel_native_r03::{fs::hash, image_manifest as signed, protocol as p};
+const COUNT: usize = 8;
+static mut UPDATE_IMAGE: [u8; 65536] = [0; 65536];
+const DRIVER: &[u8] = include_bytes!(env!("PHI3_DRIVER"));
+const STORAGE: &[u8] = include_bytes!(env!("PHI3_STORAGE"));
+const CLIENT: &[u8] = include_bytes!(env!("PHI3_CLIENT"));
+const PROBE: &[u8] = include_bytes!(env!("PHI3_PROBE"));
+const MANIFESTS: [&[u8]; 6] = [
+    include_bytes!(env!("PHI3_DRIVER_MANIFEST")),
+    include_bytes!(env!("PHI3_STORAGE_MANIFEST")),
+    include_bytes!(env!("PHI3_CLIENT_MANIFEST")),
+    include_bytes!(env!("PHI3_PROBE_MANIFEST")),
+    include_bytes!(env!("PHI3_COMPUTE_MANIFEST")),
+    include_bytes!(env!("PHI3_HARDWAREPROBE_MANIFEST")),
+];
+struct Hex([u8; 32]);
+impl fmt::Display for Hex {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for b in self.0 {
+            write!(f, "{:02x}", b)?;
+        }
+        Ok(())
+    }
+}
+#[derive(Clone, Copy, PartialEq)]
+enum Wait {
+    None,
+    Receive(u64),
+    Irq,
+    Service(u64),
+    Client,
+}
+#[derive(Clone, Copy)]
+struct Task {
+    space: Space,
+    frame: arch::Frame,
+    fx: arch::Fx,
+    pid: u64,
+    uid: u32,
+    rights: u64,
+    device_cap: u64,
+    wait: Wait,
+    mailbox: [p::Envelope; 4],
+    messages: usize,
+    reports: u64,
+    epoch: u64,
+}
+impl Task {
+    const EMPTY: Self = Self {
+        space: Space::EMPTY,
+        frame: arch::Frame::EMPTY,
+        fx: arch::Fx::ZERO,
+        pid: 0,
+        uid: 0,
+        rights: 0,
+        device_cap: 0,
+        wait: Wait::None,
+        mailbox: [p::Envelope::EMPTY; 4],
+        messages: 0,
+        reports: 0,
+        epoch: 0,
+    };
+}
+#[derive(Clone, Copy)]
+struct Reply {
+    owner: u64,
+    target: usize,
+    id: u64,
+    operation: u64,
+    generation: u32,
+    live: bool,
+    expires: u64,
+}
+impl Reply {
+    const EMPTY: Self = Self {
+        owner: 0,
+        target: 0,
+        id: 0,
+        operation: 0,
+        generation: 0,
+        live: false,
+        expires: 0,
+    };
+}
+pub struct Runtime {
+    pub memory: Memory,
+    device: Device,
+    iommu: Iommu,
+    tasks: [Task; COUNT],
+    scheduler: Scheduler<COUNT>,
+    current: Option<usize>,
+    replies: [Reply; 32],
+    cookie: u32,
+    case: u64,
+    irq_pending: u64,
+    irq_total: u64,
+    restarts: u64,
+    driver_ready: bool,
+    fs_ready: bool,
+    fs_readonly: bool,
+    fs_cleanup: bool,
+    client_done: bool,
+    probe_done: bool,
+    compute_done: bool,
+    driver_faults: u64,
+    idle: arch::Frame,
+    idle_fx: arch::Fx,
+    baseline: usize,
+    retired_cpu: u64,
+    tpm: Option<super::tpm::Tpm>,
+    applications: u64,
+    app_reports: u64,
+    pending_exit: [u64; COUNT],
+}
+impl Runtime {
+    pub fn new(mut memory: Memory, device: Device, iommu: Iommu) -> Self {
+        let nonce = io::boot_nonce().unwrap_or_else(|| fail("R03_NONCE"));
+        let seed = nonce[..8]
+            .iter()
+            .fold(0u32, |v, &b| (v << 4) | (b as char).to_digit(16).unwrap())
+            & 0x3fff_ffff;
+        let setting = io::boot_setting(b"opt/phikernel/r03-case")
+            .unwrap_or_else(|| fail("R03_CASE_REQUIRED"));
+        let case = match setting.as_slice() {
+            b"format" => 1,
+            b"restart" => 2,
+            b"interrupt" => 3,
+            b"recover" => 4,
+            b"corrupt" => 5,
+            b"driver-fault" => 6,
+            b"dma-fault" => 7,
+            b"recovery" => 8,
+            b"update" => 9,
+            b"rollback" => 10,
+            b"rollback-replay" => 11,
+            b"rollback-wrong-nonce" => 12,
+            b"disk-rollback" => 13,
+            _ => fail("R03_CASE_UNKNOWN"),
+        };
+        let tpm = if case >= 9 {
+            Some(super::tpm::Tpm::new(&mut memory, case == 9))
+        } else {
+            None
+        };
+        let baseline = memory.allocated();
+        let mut replies = [Reply::EMPTY; 32];
+        for r in &mut replies {
+            r.generation = seed;
+        }
+        Self {
+            memory,
+            device,
+            iommu,
+            tasks: [Task::EMPTY; COUNT],
+            scheduler: Scheduler::new(),
+            current: None,
+            replies,
+            cookie: seed,
+            case,
+            irq_pending: 0,
+            irq_total: 0,
+            restarts: 0,
+            driver_ready: false,
+            fs_ready: false,
+            fs_readonly: crate::MODE == "r03-recovery" || matches!(case, 8 | 10 | 11 | 12 | 13),
+            fs_cleanup: false,
+            client_done: false,
+            probe_done: false,
+            compute_done: false,
+            driver_faults: 0,
+            idle: arch::idle_frame(),
+            idle_fx: arch::default_fx(),
+            baseline,
+            retired_cpu: 0,
+            tpm,
+            applications: 0,
+            app_reports: 0,
+            pending_exit: [0; COUNT],
+        }
+    }
+    fn image(role: usize) -> (&'static [u8], &'static [u8]) {
+        match role {
+            0 => (DRIVER, MANIFESTS[0]),
+            1 => (STORAGE, MANIFESTS[1]),
+            2 => (CLIENT, MANIFESTS[2]),
+            3 => (PROBE, MANIFESTS[3]),
+            6 => (PROBE, MANIFESTS[5]),
+            _ => (PROBE, MANIFESTS[4]),
+        }
+    }
+    fn admit(&mut self, role: usize) {
+        let (image, raw) = Self::image(role);
+        let manifest = signed::authenticate(raw, image, &signed::DEVELOPMENT_ROOT)
+            .unwrap_or_else(|_| fail("R03_BOOT_IMAGE_SIGNATURE"));
+        let pid = 100 + role as u64 + if role == 0 { self.restarts * 1000 } else { 0 };
+        let uid = match role {
+            0 | 1 => 0,
+            2 => 1001,
+            3 => 1002,
+            6 => 1004,
+            _ => 1003,
+        };
+        let rights = match role {
+            0 => 15,
+            1 => signed::BLOCK | signed::FS_READ | signed::FS_WRITE,
+            2 => signed::FS_READ | signed::FS_WRITE | signed::UPDATE,
+            _ => signed::FS_READ,
+        };
+        if manifest.kind
+            != (if role == 0 {
+                signed::DRIVER_IMAGE
+            } else {
+                signed::USER_IMAGE
+            })
+            || manifest.rights != rights
+            || manifest.uid != uid
+        {
+            fail("R03_BOOT_ROLE_MANIFEST");
+        }
+        if role == 0 && manifest.identity != signed::driver_policy() {
+            fail("R03_DRIVER_WARRANT");
+        }
+        let space = self
+            .memory
+            .create(pid, image)
+            .unwrap_or_else(|_| fail("R03_EXECUTABLE_LOAD"));
+        let mut frame = arch::Frame {
+            rip: space.entry,
+            cs: arch::USER_CS,
+            ss: arch::USER_SS,
+            rsp: p::STACK_TOP - 8,
+            flags: 0x202,
+            ..arch::Frame::EMPTY
+        };
+        frame.regs[8] = role as u64;
+        let device_cap = if role == 0 {
+            ((self.cookie as u64 + self.device.generation + 1) << 8) | 0xd0
+        } else {
+            0
+        };
+        self.tasks[role] = Task {
+            space,
+            frame,
+            fx: arch::default_fx(),
+            pid,
+            uid,
+            rights,
+            device_cap,
+            epoch: manifest.epoch,
+            ..Task::EMPTY
+        };
+        if role == 0 {
+            self.device
+                .assign(&mut self.memory, &mut self.tasks[0].space, &mut self.iommu);
+        }
+        self.scheduler
+            .admit(role)
+            .unwrap_or_else(|_| fail("R03_ADMISSION_STATE"));
+        emit("r03_process_admit",format_args!(",\"slot\":{},\"pid\":{},\"uid\":{},\"root\":{},\"entry\":{},\"rights\":{},\"image_sha256\":\"{}\",\"signature_verified\":true",role,pid,uid,space.root,space.entry,rights,Hex(hash(image))));
+    }
+    pub fn initialize(&mut self) {
+        for i in [0, 1, 2, 3, 4, 6] {
+            self.admit(i);
+        }
+        emit("r03_services_start",format_args!(",\"case\":{},\"processes\":6,\"kernel_handles_files\":false,\"kernel_drives_block_queue\":false,\"models_privileged\":false",self.case));
+    }
+    fn returned(&self, i: usize) -> *const arch::Return {
+        arch::return_to(
+            &self.tasks[i].frame,
+            self.tasks[i].space.root,
+            &self.tasks[i].fx,
+        )
+    }
+    pub fn dispatch(&mut self, previous: Option<usize>, reason: &str) -> *const arch::Return {
+        if self.client_done
+            && self.probe_done
+            && self.compute_done
+            && self.fs_cleanup
+            && (2..COUNT).all(|i| {
+                matches!(
+                    self.scheduler.states[i],
+                    State::Empty | State::Terminated | State::Faulted
+                )
+            })
+        {
+            self.complete();
+        }
+        let mask = self.scheduler.mask();
+        self.current = self.scheduler.choose();
+        if self.current != previous || reason != "syscall" {
+            emit(
+                "r03_dispatch",
+                format_args!(
+                    ",\"previous\":{},\"next\":{},\"ready_mask\":{},\"tick\":{},\"reason\":\"{}\"",
+                    previous.map_or(-1, |i| i as i64),
+                    self.current.map_or(-1, |i| i as i64),
+                    mask,
+                    self.scheduler.ticks,
+                    reason
+                ),
+            );
+        }
+        if let Some(i) = self.current {
+            self.returned(i)
+        } else {
+            arch::return_to(&self.idle, self.memory.root, &self.idle_fx)
+        }
+    }
+    pub fn trap(&mut self, f: &arch::Frame, root: u64, address: u64) -> *const arch::Return {
+        let previous = self.current;
+        if let Some(i) = previous {
+            if f.cs != arch::USER_CS
+                || f.ss != arch::USER_SS
+                || root != self.tasks[i].space.root
+                || !arch::trap_stack(f, f.vector)
+            {
+                fail("R03_TRAP_IDENTITY");
+            }
+            self.tasks[i].frame = *f;
+            self.tasks[i].fx = arch::saved_fx();
+            self.tasks[i].frame.flags = (f.flags & 0xcd5) | 0x202;
+        } else if f.cs != arch::KERNEL_CS
+            || root != self.memory.root
+            || !matches!(f.vector, 32 | 65 | 66 | 67)
+        {
+            fail("R03_KERNEL_EXCEPTION");
+        }
+        // Collect an IOMMU fault before returning any completion/error to the
+        // offending service. A completion IRQ can precede the next timer tick.
+        if f.vector != 32 && self.collect_dma_fault() {
+            if f.vector == 65 {
+                arch::timer_eoi();
+            }
+            if let Some(i) = previous {
+                if self.scheduler.states[i] == State::Running {
+                    self.scheduler.ready(i).unwrap();
+                }
+            }
+            return self.dispatch(previous, "dma-fault");
+        }
+        match f.vector {
+            32 => {
+                arch::timer_eoi();
+                self.scheduler
+                    .tick(previous)
+                    .unwrap_or_else(|_| fail("R03_SCHEDULER_FAIRNESS"));
+                emit(
+                    "r03_tick",
+                    format_args!(
+                        ",\"slot\":{},\"pid\":{},\"tick\":{},\"runnable_mask\":{}",
+                        previous.map_or(-1, |n| n as i64),
+                        previous.map_or(0, |n| self.tasks[n].pid),
+                        self.scheduler.ticks,
+                        self.scheduler.mask()
+                    ),
+                );
+                if self.scheduler.ticks > 200000 {
+                    fail("R03_WATCHDOG");
+                }
+                self.collect_dma_fault();
+                if let Some(i) = previous {
+                    if self.scheduler.states[i] == State::Running {
+                        self.scheduler.ready(i).unwrap();
+                    }
+                }
+                self.dispatch(previous, "timer")
+            }
+            65 => {
+                arch::timer_eoi();
+                self.irq_total += 1;
+                self.irq_pending += 1;
+                emit(
+                    "r03_irq",
+                    format_args!(
+                        ",\"vector\":65,\"generation\":{},\"owner\":{},\"tick\":{}",
+                        self.device.generation, self.tasks[0].pid, self.scheduler.ticks
+                    ),
+                );
+                if self.tasks[0].wait == Wait::Irq && self.scheduler.states[0] == State::Blocked {
+                    self.irq_pending -= 1;
+                    self.tasks[0].wait = Wait::None;
+                    self.tasks[0].frame.set_ax(0);
+                    self.scheduler.ready(0).unwrap();
+                    emit(
+                        "r03_wake",
+                        format_args!(
+                            ",\"slot\":0,\"kind\":\"IRQ\",\"tick\":{}",
+                            self.scheduler.ticks
+                        ),
+                    );
+                }
+                if let Some(i) = previous {
+                    self.returned(i)
+                } else {
+                    self.dispatch(previous, "device-irq")
+                }
+            }
+            128 => {
+                let i = previous.unwrap_or_else(|| fail("R03_KERNEL_SYSCALL"));
+                if self.syscall(i) {
+                    self.returned(i)
+                } else {
+                    self.dispatch(previous, "syscall")
+                }
+            }
+            vector => {
+                let i = previous.unwrap_or_else(|| fail("R03_SUPERVISOR_FAULT"));
+                emit("r03_user_fault",format_args!(",\"slot\":{},\"pid\":{},\"vector\":{},\"error\":{},\"address\":{},\"rip\":{},\"cs\":{},\"root\":{}",i,self.tasks[i].pid,vector,f.error,address,f.rip,f.cs,root));
+                if i == 0 && self.case == 6 && self.restarts == 0 && vector == 6 {
+                    self.driver_faults += 1;
+                    self.finish(i, true, "DRIVER_INJECTED_FAULT");
+                    self.restart();
+                } else if i == 6 && vector == 13 && f.error == 0 {
+                    self.finish(i, true, "PCI_IO_DENIED");
+                } else if i == 3 && vector == 14 && f.error == 4 && address == p::MMIO {
+                    self.probe_done = true;
+                    self.finish(i, true, "MMIO_DENIED");
+                } else {
+                    self.finish(i, true, "UNEXPECTED_USER_FAULT");
+                    fail("R03_USER_PROGRAM_FAILURE");
+                }
+                self.dispatch(previous, "fault")
+            }
+        }
+    }
+    fn collect_dma_fault(&mut self) -> bool {
+        if let Some((sid, at, reason)) = self.iommu.fault() {
+            emit(
+                "r03_dma_fault",
+                format_args!(
+                    ",\"sid\":{},\"iova\":{},\"reason\":{},\"canary_preserved\":{}",
+                    sid,
+                    at,
+                    reason,
+                    self.device.canary_ok()
+                ),
+            );
+            if sid != BDF
+                || at != self.device_forbidden()
+                || !self.device.canary_ok()
+                || self.case != 7
+                || self.restarts != 0
+            {
+                fail("R03_UNEXPECTED_DMA_FAULT");
+            }
+            self.driver_faults += 1;
+            self.finish(0, true, "DMA_FAULT");
+            self.restart();
+            true
+        } else {
+            false
+        }
+    }
+    fn wake_services(&mut self) {
+        for i in 0..COUNT {
+            if self.tasks[i].wait == Wait::Client && self.client_done {
+                self.tasks[i].wait = Wait::None;
+                self.tasks[i].frame.set_ax(1);
+                self.scheduler.ready(i).unwrap();
+            }
+            if let Wait::Service(name) = self.tasks[i].wait {
+                let result = self.lookup(i, name);
+                if result != p::AGAIN {
+                    self.tasks[i].wait = Wait::None;
+                    self.tasks[i].frame.set_ax(result as u64);
+                    self.scheduler.ready(i).unwrap();
+                }
+            }
+        }
+    }
+    fn syscall(&mut self, i: usize) -> bool {
+        let f = self.tasks[i].frame;
+        let a = f.arg0();
+        let b = f.arg1();
+        let c = f.arg2();
+        let result: i64;
+        match f.ax() {
+            p::EXIT => {
+                if a != 0 {
+                    emit(
+                        "r03_user_exit_failure",
+                        format_args!(",\"slot\":{},\"code\":{}", i, a),
+                    );
+                    fail("R03_USER_EXIT_FAILED");
+                }
+                self.finish(i, false, "EXIT");
+                return false;
+            }
+            p::YIELD => {
+                self.tasks[i].frame.set_ax(0);
+                self.scheduler.ready(i).unwrap();
+                return false;
+            }
+            p::LOOKUP => {
+                result = self.lookup(i, a);
+                if result == p::AGAIN && b == 1 {
+                    self.tasks[i].wait = Wait::Service(a);
+                    self.scheduler.block(i).unwrap();
+                    emit(
+                        "r03_block",
+                        format_args!(
+                            ",\"slot\":{},\"kind\":\"SERVICE\",\"tick\":{}",
+                            i, self.scheduler.ticks
+                        ),
+                    );
+                    return false;
+                }
+            }
+            p::DEVICE => {
+                if a == 0 || a != self.tasks[i].device_cap {
+                    result = p::BAD_HANDLE;
+                } else if i != 0 || !self.device.live {
+                    result = p::PERMISSION;
+                } else if c != core::mem::size_of::<p::DeviceInfo>() as u64 {
+                    result = p::INVALID;
+                } else {
+                    let mut info = p::DeviceInfo {
+                        common: p::MMIO,
+                        notify: p::MMIO + 4096,
+                        isr: p::MMIO + 8192,
+                        configuration: p::MMIO + 12288,
+                        version: 3,
+                        device: BDF as u64,
+                        generation: self.device.generation,
+                        notify_multiplier: self.device.multiplier as u64,
+                        dma: p::DMA,
+                        iova: p::IOVA,
+                        dma_bytes: p::DMA_PAGES as u64 * 4096,
+                        capability: a,
+                        forbidden_iova: 0,
+                        inject: if self.restarts == 0 {
+                            if self.case == 6 {
+                                1
+                            } else if self.case == 7 {
+                                2
+                            } else {
+                                0
+                            }
+                        } else {
+                            0
+                        },
+                    };
+                    info.forbidden_iova = self.device_forbidden();
+                    let bytes = unsafe {
+                        core::slice::from_raw_parts(
+                            &info as *const _ as *const u8,
+                            core::mem::size_of_val(&info),
+                        )
+                    };
+                    result = self
+                        .memory
+                        .copy_to(&self.tasks[i].space, b, bytes)
+                        .map_or(p::POINTER, |_| 0);
+                }
+            }
+            p::IRQ_WAIT => {
+                if a == 0 || a != self.tasks[i].device_cap {
+                    result = p::BAD_HANDLE;
+                } else if i != 0 || !self.device.live {
+                    result = p::PERMISSION;
+                } else if self.irq_pending != 0 {
+                    self.irq_pending -= 1;
+                    result = 0;
+                } else {
+                    self.tasks[i].wait = Wait::Irq;
+                    self.scheduler.block(i).unwrap();
+                    emit(
+                        "r03_block",
+                        format_args!(
+                            ",\"slot\":{},\"kind\":\"IRQ\",\"tick\":{}",
+                            i, self.scheduler.ticks
+                        ),
+                    );
+                    return false;
+                }
+            }
+            p::RECEIVE => {
+                if b != core::mem::size_of::<p::Envelope>() as u64
+                    || self
+                        .memory
+                        .validate(&self.tasks[i].space, a, b as usize, true)
+                        .is_err()
+                {
+                    result = p::POINTER;
+                } else if i == 1 && self.pending_exit.iter().any(|&pid| pid != 0) {
+                    let n = self.pending_exit.iter().position(|&pid| pid != 0).unwrap();
+                    let mut e = p::Envelope::EMPTY;
+                    e.message.operation = p::PEER_EXIT;
+                    e.message.argument[0] = self.pending_exit[n];
+                    self.pending_exit[n] = 0;
+                    self.copy_envelope(i, a, &e);
+                    result = 0;
+                } else if self.tasks[i].messages != 0 {
+                    let envelope = self.pop(i);
+                    self.copy_envelope(i, a, &envelope);
+                    result = 0;
+                } else {
+                    self.tasks[i].wait = Wait::Receive(a);
+                    self.scheduler.block(i).unwrap();
+                    emit(
+                        "r03_block",
+                        format_args!(
+                            ",\"slot\":{},\"kind\":\"IPC\",\"tick\":{}",
+                            i, self.scheduler.ticks
+                        ),
+                    );
+                    return false;
+                }
+            }
+            p::SEND => result = self.send(i, a, b, c),
+            p::INFO => {
+                if a == 15 && !self.client_done {
+                    self.tasks[i].wait = Wait::Client;
+                    self.scheduler.block(i).unwrap();
+                    return false;
+                }
+                result = match a {
+                    15 => self.client_done as i64,
+                    16 => self.app_reports as i64,
+                    17 => {
+                        let mut ticket = [0; 192];
+                        if c != 192
+                            || io::boot_file(b"opt/phikernel/rollback-ticket", &mut ticket)
+                                != Some(192)
+                        {
+                            p::INVALID
+                        } else {
+                            self.memory
+                                .copy_to(&self.tasks[i].space, b, &ticket)
+                                .map_or(p::POINTER, |_| 0)
+                        }
+                    }
+                    0 => self.case as i64,
+                    1 => self.cookie as i64,
+                    2 => self.tasks[i].pid as i64,
+                    3 => self.tasks[i].uid as i64,
+                    4 => self.device.generation as i64,
+                    5 => self.driver_ready as i64,
+                    6 => self.tasks[1].pid as i64,
+                    7 => self.tasks[0].pid as i64,
+                    8 => self.fs_ready as i64,
+                    9 => self.client_done as i64,
+                    10 => self.fs_readonly as i64,
+                    13 => self.tasks.iter().enumerate().any(|(n, t)| {
+                        t.pid == b
+                            && matches!(
+                                self.scheduler.states[n],
+                                State::Running | State::Runnable | State::Blocked
+                            )
+                    }) as i64,
+                    14 => {
+                        if c < 64 {
+                            p::INVALID
+                        } else {
+                            let value = io::boot_setting(b"opt/phikernel/user-data")
+                                .unwrap_or_else(|| fail("R03_USER_DATA_REQUIRED"));
+                            self.memory
+                                .copy_to(&self.tasks[i].space, b, value.as_slice())
+                                .map_or(p::POINTER, |_| value.as_slice().len() as i64)
+                        }
+                    }
+                    _ => p::UNSUPPORTED,
+                };
+            }
+            p::REPORT => {
+                emit("r03_user_report",format_args!(",\"slot\":{},\"pid\":{},\"code\":{},\"a\":{},\"b\":{},\"cs\":27,\"root\":{},\"tick\":{}",i,self.tasks[i].pid,a,b,c,self.tasks[i].space.root,self.scheduler.ticks));
+                self.tasks[i].reports += 1;
+                if a == 0x302 && i == 0 {
+                    if self.irq_total == 0 {
+                        fail("R03_NO_REAL_DEVICE_INTERRUPT");
+                    }
+                    self.driver_ready = true;
+                }
+                if a == 0x320 && i == 1 {
+                    self.fs_ready = true;
+                    self.fs_readonly = c != 0;
+                }
+                if a == 0x325 && i == 1 && b == self.tasks[2].pid {
+                    if c == 0 {
+                        fail("R03_NO_HANDLE_RECLAMATION");
+                    }
+                    self.fs_cleanup = true;
+                }
+                if a == 0x3c0 && i == 1 && self.case == 3 {
+                    emit("r03_power_cut",format_args!(",\"generation\":{},\"data_bytes\":{},\"commit_written\":false,\"authority_restored\":false",b,c));
+                    arch::stop_timer();
+                    io::exit(0x10);
+                }
+                if a == 0x32f && i == 1 && self.case == 5 {
+                    fail("R03_FILESYSTEM_CORRUPTION_REJECTED");
+                }
+                if a == 0x330 && i == 2 {
+                    self.client_done = true;
+                }
+                if a == 0x311 && i == 4 {
+                    self.compute_done = true;
+                }
+                if a == 0x350 {
+                    if i != 5 || b != self.tasks[i].epoch {
+                        fail("R03_APPLICATION_EPOCH");
+                    }
+                    self.app_reports += 1;
+                }
+                self.wake_services();
+                if a == 0xfee || a == 0xfff || a == 0xf01 {
+                    fail("R03_USER_ASSERTION");
+                }
+                result = 0;
+            }
+            p::VERIFY_IMAGE | p::AUTHORIZE_UPDATE => {
+                result = self.image_operation(i, a, b, f.ax() == p::AUTHORIZE_UPDATE)
+            }
+            p::READ_TICKS => result = self.scheduler.ticks as i64,
+            _ => result = p::UNSUPPORTED,
+        }
+        if result < 0 && !matches!(result, p::AGAIN) {
+            emit(
+                "r03_syscall_denied",
+                format_args!(
+                    ",\"slot\":{},\"number\":{},\"result\":{}",
+                    i,
+                    f.ax(),
+                    result
+                ),
+            );
+        }
+        self.tasks[i].frame.set_ax(result as u64);
+        true
+    }
+    fn image_operation(&mut self, i: usize, address: u64, length: u64, activate: bool) -> i64 {
+        if activate && self.tasks[i].rights & signed::UPDATE == 0 {
+            return p::PERMISSION;
+        }
+        if activate && crate::MODE == "r03-recovery" && !matches!(self.case, 10 | 11 | 12) {
+            return p::PERMISSION;
+        }
+        if length != core::mem::size_of::<p::ImageRequest>() as u64 {
+            return p::INVALID;
+        }
+        let mut request = p::ImageRequest {
+            manifest: 0,
+            image: 0,
+            length: 0,
+            ticket: 0,
+            action: 0,
+        };
+        let bytes = unsafe {
+            core::slice::from_raw_parts_mut(
+                &mut request as *mut _ as *mut u8,
+                core::mem::size_of_val(&request),
+            )
+        };
+        if self
+            .memory
+            .copy_from(&self.tasks[i].space, address, bytes)
+            .is_err()
+        {
+            return p::POINTER;
+        }
+        if request.length == 0
+            || request.length > 65536
+            || (!activate && request.action != 0)
+            || (activate && !matches!(request.action, 1 | 2))
+        {
+            return p::INVALID;
+        }
+        let mut raw = [0; 192];
+        if self
+            .memory
+            .copy_from(&self.tasks[i].space, request.manifest, &mut raw)
+            .is_err()
+        {
+            return p::POINTER;
+        }
+        if activate && crate::MODE == "r03-recovery" && request.action != 2 {
+            return p::PERMISSION;
+        }
+        let image = unsafe {
+            core::slice::from_raw_parts_mut(
+                core::ptr::addr_of_mut!(UPDATE_IMAGE).cast::<u8>(),
+                request.length as usize,
+            )
+        };
+        if self
+            .memory
+            .copy_from(&self.tasks[i].space, request.image, image)
+            .is_err()
+        {
+            return p::POINTER;
+        }
+        let manifest = match signed::authenticate(&raw, image, &signed::DEVELOPMENT_ROOT) {
+            Ok(m) => m,
+            Err(e) => {
+                emit(
+                    "r03_image_reject",
+                    format_args!(
+                        ",\"actor\":{},\"reason\":\"{:?}\",\"activated\":false",
+                        self.tasks[i].pid, e
+                    ),
+                );
+                return -129;
+            }
+        };
+        if manifest.identity != signed::application_channel()
+            || manifest.kind != signed::USER_IMAGE
+            || manifest.uid != self.tasks[i].uid
+            || manifest.rights != signed::FS_READ
+        {
+            return p::PERMISSION;
+        }
+        let Some(tpm) = self.tpm.as_mut() else {
+            return p::UNSUPPORTED;
+        };
+        let floor = tpm.floor;
+        let usage = tpm.usage;
+        let rollback = request.action == 2;
+        if manifest.epoch > floor && floor.checked_add(1) != Some(manifest.epoch) {
+            return p::PERMISSION;
+        }
+        if manifest.epoch < floor && !rollback {
+            emit("r03_image_reject",format_args!(",\"actor\":{},\"reason\":\"ROLLBACK_FLOOR\",\"epoch\":{},\"floor\":{},\"activated\":false",self.tasks[i].pid,manifest.epoch,floor));
+            return p::PERMISSION;
+        }
+        if phikernel_native_r03::elf::inspect(image).is_err() {
+            return p::INVALID;
+        }
+        if !activate {
+            return manifest.epoch as i64;
+        }
+        if self.applications >= 4
+            || !matches!(
+                self.scheduler.states[5],
+                State::Empty | State::Terminated | State::Faulted
+            )
+        {
+            return p::EXHAUSTED;
+        }
+        if rollback {
+            if !self.fs_readonly {
+                return p::PERMISSION;
+            }
+            let mut ticket = [0; 192];
+            if self
+                .memory
+                .copy_from(&self.tasks[i].space, request.ticket, &mut ticket)
+                .is_err()
+            {
+                return p::POINTER;
+            }
+            let text = io::boot_nonce().unwrap();
+            let mut nonce = [0u8; 16];
+            for n in 0..16 {
+                nonce[n] =
+                    u8::from_str_radix(core::str::from_utf8(&text[n * 2..n * 2 + 2]).unwrap(), 16)
+                        .unwrap();
+            }
+            let decision = match signed::authorize_rollback(
+                &ticket,
+                &signed::DEVELOPMENT_ROOT,
+                floor,
+                usage,
+                &nonce,
+            ) {
+                Ok(d) => d,
+                Err(e) => {
+                    emit(
+                        "r03_rollback_reject",
+                        format_args!(
+                            ",\"reason\":\"{:?}\",\"floor\":{},\"usage\":{},\"activated\":false",
+                            e, floor, usage
+                        ),
+                    );
+                    return p::PERMISSION;
+                }
+            };
+            if decision.epoch != manifest.epoch || decision.digest != manifest.digest {
+                return p::PERMISSION;
+            }
+            tpm.consume()
+                .unwrap_or_else(|_| fail("R03_ROLLBACK_COUNTER_WRITE"));
+        } else if manifest.epoch > floor {
+            tpm.advance(manifest.epoch)
+                .unwrap_or_else(|_| fail("R03_UPDATE_COUNTER_WRITE"));
+        }
+        self.retired_cpu += self.scheduler.cpu[5];
+        self.scheduler.cpu[5] = 0;
+        self.scheduler.blocked[5] = 0;
+        self.scheduler.states[5] = State::Empty;
+        self.applications += 1;
+        let pid = 20000 + self.applications;
+        let space = match self.memory.create(pid, image) {
+            Ok(s) => s,
+            Err(_) => return p::EXHAUSTED,
+        };
+        let frame = arch::Frame {
+            rip: space.entry,
+            cs: arch::USER_CS,
+            ss: arch::USER_SS,
+            rsp: p::STACK_TOP - 8,
+            flags: 0x202,
+            ..arch::Frame::EMPTY
+        };
+        self.tasks[5] = Task {
+            space,
+            frame,
+            fx: arch::default_fx(),
+            pid,
+            uid: manifest.uid,
+            rights: manifest.rights,
+            epoch: manifest.epoch,
+            ..Task::EMPTY
+        };
+        self.scheduler.admit(5).unwrap();
+        emit("r03_image_activate",format_args!(",\"pid\":{},\"root\":{},\"entry\":{},\"epoch\":{},\"floor\":{},\"uid\":{},\"rights\":{},\"image_sha256\":\"{}\",\"signature_verified\":true,\"rollback_authorized\":{},\"key_scope\":\"PUBLIC_DEVELOPMENT_TEST_ROOT\"",pid,space.root,space.entry,manifest.epoch,self.tpm.as_ref().unwrap().floor,manifest.uid,manifest.rights,Hex(manifest.digest),rollback));
+        pid as i64
+    }
+    fn device_forbidden(&self) -> u64 {
+        super::device::forbidden_address()
+    }
+    fn lookup(&self, i: usize, name: u64) -> i64 {
+        if name == 0 {
+            if i == 0 {
+                return self.tasks[i].device_cap as i64;
+            }
+            if self.tasks[i].rights & signed::BLOCK == 0 {
+                return p::PERMISSION;
+            }
+            if !self.driver_ready {
+                return p::AGAIN;
+            }
+            return self.route(i, 0) as i64;
+        }
+        if name == 1 {
+            if self.tasks[i].rights & signed::FS_READ == 0 {
+                return p::PERMISSION;
+            }
+            if !self.fs_ready {
+                return p::AGAIN;
+            }
+            return self.route(i, 1) as i64;
+        }
+        p::NOT_FOUND
+    }
+    fn route(&self, actor: usize, target: usize) -> u64 {
+        ((self.cookie as u64
+            + self.tasks[actor].pid * 1024
+            + if target == 0 {
+                self.device.generation
+            } else {
+                1
+            })
+            << 8)
+            | target as u64
+    }
+    fn pop(&mut self, i: usize) -> p::Envelope {
+        let first = self.tasks[i].mailbox[0];
+        for n in 1..self.tasks[i].messages {
+            self.tasks[i].mailbox[n - 1] = self.tasks[i].mailbox[n];
+        }
+        self.tasks[i].messages -= 1;
+        self.tasks[i].mailbox[self.tasks[i].messages] = p::Envelope::EMPTY;
+        first
+    }
+    fn copy_envelope(&self, i: usize, address: u64, envelope: &p::Envelope) {
+        let bytes = unsafe {
+            core::slice::from_raw_parts(
+                envelope as *const _ as *const u8,
+                core::mem::size_of_val(envelope),
+            )
+        };
+        self.memory
+            .copy_to(&self.tasks[i].space, address, bytes)
+            .unwrap_or_else(|_| fail("R03_PENDING_USER_BUFFER"));
+    }
+    fn deliver(&mut self, target: usize, envelope: p::Envelope) -> Result<(), i64> {
+        if let Wait::Receive(address) = self.tasks[target].wait {
+            self.copy_envelope(target, address, &envelope);
+            self.tasks[target].wait = Wait::None;
+            self.tasks[target].frame.set_ax(0);
+            self.scheduler.ready(target).unwrap();
+            emit(
+                "r03_wake",
+                format_args!(
+                    ",\"slot\":{},\"kind\":\"IPC\",\"tick\":{}",
+                    target, self.scheduler.ticks
+                ),
+            );
+        } else {
+            let t = &mut self.tasks[target];
+            if t.messages >= 4 {
+                return Err(p::AGAIN);
+            }
+            t.mailbox[t.messages] = envelope;
+            t.messages += 1;
+        }
+        Ok(())
+    }
+    fn send(&mut self, i: usize, token: u64, address: u64, length: u64) -> i64 {
+        if length != core::mem::size_of::<p::Message>() as u64 {
+            return p::INVALID;
+        }
+        let mut message = p::Message::EMPTY;
+        let bytes = unsafe {
+            core::slice::from_raw_parts_mut(
+                &mut message as *mut _ as *mut u8,
+                core::mem::size_of_val(&message),
+            )
+        };
+        if self
+            .memory
+            .copy_from(&self.tasks[i].space, address, bytes)
+            .is_err()
+        {
+            return p::POINTER;
+        }
+        if !message.valid() {
+            return p::INVALID;
+        }
+        let response = message.operation & (1 << 63) != 0;
+        if response {
+            let n = (token & 255) as usize;
+            if n < 128 || n >= 160 {
+                return p::BAD_HANDLE;
+            }
+            let index = n - 128;
+            let r = self.replies[index];
+            if !r.live
+                || r.owner != self.tasks[i].pid
+                || r.generation as u64 != token >> 8
+                || self.scheduler.ticks >= r.expires
+                || message.id != r.id
+                || message.operation != r.operation | (1 << 63)
+            {
+                return p::BAD_HANDLE;
+            }
+            let envelope = p::Envelope {
+                sender: self.tasks[i].pid,
+                uid: self.tasks[i].uid,
+                rights: self.tasks[i].rights,
+                message,
+                ..p::Envelope::EMPTY
+            };
+            if self.deliver(r.target, envelope).is_err() {
+                return p::AGAIN;
+            }
+            self.replies[index].live = false;
+            return 0;
+        }
+        let target = (token & 255) as usize;
+        if target > 1 || token != self.route(i, target) {
+            return p::BAD_HANDLE;
+        }
+        if (target == 0 && self.tasks[i].rights & signed::BLOCK == 0)
+            || (target == 1 && self.tasks[i].rights & signed::FS_READ == 0)
+        {
+            return p::PERMISSION;
+        }
+        if !matches!(
+            self.scheduler.states[target],
+            State::Running | State::Runnable | State::Blocked
+        ) {
+            return p::IO_ERROR;
+        }
+        if self.tasks[target].messages >= 4 && !matches!(self.tasks[target].wait, Wait::Receive(_))
+        {
+            return p::AGAIN;
+        }
+        let Some(index) = self
+            .replies
+            .iter()
+            .position(|r| !r.live && r.generation != u32::MAX)
+        else {
+            return p::EXHAUSTED;
+        };
+        let generation = self.replies[index].generation + 1;
+        self.replies[index] = Reply {
+            owner: self.tasks[target].pid,
+            target: i,
+            id: message.id,
+            operation: message.operation,
+            generation,
+            live: true,
+            expires: self.scheduler.ticks + 10000,
+        };
+        let reply = (generation as u64) << 8 | (index as u64 + 128);
+        let envelope = p::Envelope {
+            sender: self.tasks[i].pid,
+            uid: self.tasks[i].uid,
+            rights: self.tasks[i].rights,
+            reply,
+            message,
+            ..p::Envelope::EMPTY
+        };
+        if self.deliver(target, envelope).is_err() {
+            self.replies[index].live = false;
+            return p::AGAIN;
+        }
+        emit(
+            "r03_ipc",
+            format_args!(
+                ",\"sender\":{},\"receiver\":{},\"operation\":{},\"request\":{},\"tick\":{}",
+                self.tasks[i].pid,
+                self.tasks[target].pid,
+                message.operation,
+                message.id,
+                self.scheduler.ticks
+            ),
+        );
+        0
+    }
+    fn finish(&mut self, i: usize, fault: bool, reason: &str) {
+        let pid = self.tasks[i].pid;
+        if i == 0 {
+            self.device.revoke(&mut self.memory, &mut self.iommu);
+            self.driver_ready = false;
+            self.irq_pending = 0;
+        }
+        self.scheduler
+            .cancel(i, fault)
+            .unwrap_or_else(|_| fail("R03_TERMINATION_STATE"));
+        let pages = self.memory.release_owner(pid);
+        self.tasks[i].space = Space::EMPTY;
+        self.tasks[i].wait = Wait::None;
+        self.tasks[i].messages = 0;
+        self.tasks[i].mailbox = [p::Envelope::EMPTY; 4];
+        self.tasks[i].fx = arch::Fx::ZERO;
+        for index in 0..self.replies.len() {
+            let r = self.replies[index];
+            if r.live && (r.owner == pid || r.target == i) {
+                self.replies[index].live = false;
+                if r.owner == pid
+                    && r.target != i
+                    && matches!(
+                        self.scheduler.states[r.target],
+                        State::Running | State::Runnable | State::Blocked
+                    )
+                {
+                    let mut m = p::Message::EMPTY;
+                    m.id = r.id;
+                    m.operation = r.operation | (1 << 63);
+                    m.argument[0] = p::IO_ERROR as u64;
+                    let e = p::Envelope {
+                        message: m,
+                        ..p::Envelope::EMPTY
+                    };
+                    let _ = self.deliver(r.target, e);
+                }
+            }
+        }
+        emit("r03_process_finish",format_args!(",\"slot\":{},\"pid\":{},\"state\":\"{}\",\"reason\":\"{}\",\"pages_reclaimed\":{},\"owner_pages\":{},\"cpu_ticks\":{},\"tick\":{}",i,pid,self.scheduler.states[i].name(),reason,pages,self.memory.owned(pid),self.scheduler.cpu[i],self.scheduler.ticks));
+        if i >= 2
+            && matches!(
+                self.scheduler.states[1],
+                State::Running | State::Runnable | State::Blocked
+            )
+        {
+            let mut m = p::Message::EMPTY;
+            m.operation = p::PEER_EXIT;
+            m.argument[0] = pid;
+            let e = p::Envelope {
+                message: m,
+                ..p::Envelope::EMPTY
+            };
+            if self.deliver(1, e).is_err() {
+                let n = self
+                    .pending_exit
+                    .iter()
+                    .position(|&value| value == 0)
+                    .unwrap_or_else(|| fail("R03_EXIT_NOTICE_BOUND"));
+                self.pending_exit[n] = pid;
+            }
+        }
+        if self.current == Some(i) {
+            self.current = None;
+        }
+    }
+    fn restart(&mut self) {
+        if self.restarts != 0 || !matches!(self.case, 6 | 7) {
+            fail("R03_RESTART_NOT_AUTHORIZED");
+        }
+        self.retired_cpu += self.scheduler.cpu[0];
+        self.scheduler.cpu[0] = 0;
+        self.scheduler.blocked[0] = 0;
+        self.restarts += 1;
+        self.scheduler.states[0] = State::Empty;
+        self.admit(0);
+        emit("r03_driver_restart",format_args!(",\"generation\":{},\"fresh_pid\":{},\"preauthorized_budget\":1,\"old_grants_restored\":false",self.device.generation,self.tasks[0].pid));
+    }
+    fn complete(&mut self) -> ! {
+        arch::stop_timer();
+        if !self.fs_ready || self.irq_total == 0 || !self.device.canary_ok() {
+            fail("R03_SERVICE_COMPLETION");
+        }
+        for i in [0, 1] {
+            if matches!(
+                self.scheduler.states[i],
+                State::Running | State::Runnable | State::Blocked
+            ) {
+                self.finish(i, false, "OPERATOR_VM_TEARDOWN");
+            }
+        }
+        if self.memory.allocated() != self.baseline
+            || self.replies.iter().any(|r| r.live)
+            || (matches!(self.case, 6 | 7) && (self.restarts != 1 || self.driver_faults != 1))
+        {
+            fail("R03_RESOURCE_LEAK");
+        }
+        let cpu_total = self.retired_cpu + self.scheduler.cpu.iter().sum::<u64>();
+        if cpu_total + self.scheduler.idle_ticks != self.scheduler.ticks {
+            fail("R03_CPU_ACCOUNTING");
+        }
+        emit("r03_accounting",format_args!(",\"cpu_ticks\":{},\"idle_ticks\":{},\"total_ticks\":{},\"max_ready_wait\":{},\"starvation_bound\":8",cpu_total,self.scheduler.idle_ticks,self.scheduler.ticks,self.scheduler.max_ready_wait));
+        emit("r03_complete",format_args!(",\"case\":{},\"ticks\":{},\"device_irqs\":{},\"driver_restarts\":{},\"driver_faults\":{},\"baseline_frames\":{},\"final_frames\":{},\"kernel_canary_preserved\":true,\"hardware_qualified\":false,\"release_qualified\":false",self.case,self.scheduler.ticks,self.irq_total,self.restarts,self.driver_faults,self.baseline,self.memory.allocated()));
+        io::exit(0x10)
+    }
+}

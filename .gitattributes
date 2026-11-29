@@ -1,2 +1,3 @@
 evidence/native/**/*.serial.log -text -diff
 evidence/native/**/serial.log -text -diff
+native/r03/dependencies/*.crate -text -diff

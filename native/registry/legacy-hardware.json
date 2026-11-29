@@ -1,22 +1,87 @@
 {
   "schema": "phikernel.legacy-hardware.v1",
   "name": "PhiOS Legacy Hardware Preservation Registry",
-  "statuses": ["ARCHIVED", "ANALYZED", "BUILD_VERIFIED", "EMULATION_VERIFIED", "HARDWARE_VERIFIED", "MAINTAINED", "UNSUPPORTED", "QUARANTINED"],
+  "statuses": [
+    "ARCHIVED",
+    "ANALYZED",
+    "BUILD_VERIFIED",
+    "EMULATION_VERIFIED",
+    "HARDWARE_VERIFIED",
+    "MAINTAINED",
+    "UNSUPPORTED",
+    "QUARANTINED"
+  ],
   "entries": [
     {
       "id": "virtio-block-specification-reference",
       "status": "ANALYZED",
       "provenance": "OASIS VirtIO 1.2 specification reference only. No Linux driver source archived or incorporated. The VM firmware loads the boot volume; Native PhiKernel has no block driver.",
-      "upstream_references": ["https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html"],
-      "licenses": ["Specification reference only; OASIS document terms remain upstream. Any future source import requires its exact license review."],
-      "hardware_ids": ["PCI 1af4:1042 modern VirtIO block", "PCI 1af4:1001 transitional VirtIO block"],
-      "specifications": ["VirtIO 1.2 sections 4.1.2 and 5.2"],
+      "upstream_references": [
+        "https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html"
+      ],
+      "licenses": [
+        "Specification reference only; OASIS document terms remain upstream. Any future source import requires its exact license review."
+      ],
+      "hardware_ids": [
+        "PCI 1af4:1042 modern VirtIO block",
+        "PCI 1af4:1001 transitional VirtIO block"
+      ],
+      "specifications": [
+        "VirtIO 1.2 sections 4.1.2 and 5.2"
+      ],
       "historical_compatibility": "Widely specified virtual interface; no PhiKernel driver compatibility inferred.",
-      "known_vulnerabilities": ["NOT_ASSESSED; this record is not a vulnerability clearance."],
-      "build_requirements": ["Future original driver: native process isolation, PCI discovery, bounded MMIO and DMA/IOMMU policy."],
+      "known_vulnerabilities": [
+        "NOT_ASSESSED; this record is not a vulnerability clearance."
+      ],
+      "build_requirements": [
+        "Future original driver: native process isolation, PCI discovery, bounded MMIO and DMA/IOMMU policy."
+      ],
       "test_evidence": [],
       "maintenance_status": "Documentation record only; no native driver maintained.",
-      "restoration_requirements": ["Implement a separately authorized isolated driver service.", "Preserve exact source/license provenance and demonstrate device I/O, failure containment and restart.", "Do not promote this record from UEFI firmware boot evidence."],
+      "restoration_requirements": [
+        "Implement a separately authorized isolated driver service.",
+        "Preserve exact source/license provenance and demonstrate device I/O, failure containment and restart.",
+        "Do not promote this record from UEFI firmware boot evidence."
+      ],
+      "native_compatibility": "UNSUPPORTED"
+    },
+    {
+      "id": "vtd-isolated-virtio-preservation-contract-r03",
+      "status": "ANALYZED",
+      "provenance": "Original R0.3 isolated-driver and VT-d contract review. No archived Linux driver was restored or incorporated. Operational reference evidence belongs to the separate native-services-r03.json ledger.",
+      "upstream_references": [
+        "https://cdrdv2-public.intel.com/774206/vt-directed-io-spec%20.pdf",
+        "https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html"
+      ],
+      "licenses": [
+        "Specification references only; upstream document terms remain applicable. Original crate archives and their exact notices are separately inventoried in native/r03/dependencies.json."
+      ],
+      "hardware_ids": [
+        "PCI 1af4:1042 modern VirtIO block, reference root function 00:05.0",
+        "Intel VT-d QEMU reference IOMMU; no physical device qualification"
+      ],
+      "specifications": [
+        "Intel VT-d revision 4.1, DMA and interrupt remapping",
+        "OASIS VirtIO 1.2, modern PCI transport and block device"
+      ],
+      "historical_compatibility": "Reference contract only. Existing archived/unsupported preservation records retain their status; native prototype results do not revive historical drivers.",
+      "known_vulnerabilities": [
+        "NOT_ASSESSED; native fault tests and a public development key do not establish a security audit."
+      ],
+      "build_requirements": [
+        "Pinned Rust 1.91.1, checksum-locked R0.3 graph, original freestanding ELF services",
+        "QEMU reference with DMA and interrupt remapping; swtpm for application rollback cases"
+      ],
+      "test_evidence": [
+        "docs/native/ARCHITECTURE_R03.md",
+        "native/registry/native-services-r03.json"
+      ],
+      "maintenance_status": "Research implementation reference; archived driver maintenance is not established.",
+      "restoration_requirements": [
+        "Qualify every target device independently with exact source/image/firmware identities.",
+        "Require bounded MMIO, DMA, interrupt delegation, lifecycle revocation and fresh owner admission.",
+        "Preserve licenses and independent execution evidence before any operational status change."
+      ],
       "native_compatibility": "UNSUPPORTED"
     }
   ]

@@ -177,6 +177,18 @@ impl<const N: usize, const QUOTA: usize> FramePool<N, QUOTA> {
 
     pub fn allocated(&self) -> usize { self.owners.iter().filter(|&&o| o != 0).count() }
     pub fn owned_by(&self, owner: u64) -> usize { self.owners.iter().filter(|&&o| o == owner).count() }
+    /// Reclaim a terminated ownership domain, clearing before making frames free.
+    pub fn release_all(&mut self, owner: u64, mut clear: impl FnMut(Frame)) -> Result<usize, MemoryError> {
+        if owner == 0 { return Err(MemoryError::InvalidOwner); }
+        let mut count = 0;
+        for i in 0..N {
+            if self.owners[i] == owner {
+                clear(Frame { address: self.base+i as u64*PAGE_SIZE,owner,generation:self.generations[i] });
+                self.owners[i]=0;count+=1;
+            }
+        }
+        Ok(count)
+    }
 }
 
 #[cfg(test)]
@@ -200,6 +212,15 @@ mod tests {
         assert_eq!(a.address(), b.address());
         assert_eq!(p.validate(a, 1), Err(MemoryError::Stale));
         assert_eq!(p.validate(b, 1), Ok(()));
+    }
+    #[test]
+    fn termination_sweep_clears_only_its_domain_and_invalidates_frames() {
+        let mut p=pool::<8>();let a=p.allocate(7).unwrap();let b=p.allocate(8).unwrap();let c=p.allocate(7).unwrap();
+        let mut cleared=[0u64;2];let mut n=0;
+        assert_eq!(p.release_all(0,|_|panic!("invalid owner")),Err(MemoryError::InvalidOwner));
+        assert_eq!(p.release_all(7,|frame|{cleared[n]=frame.address();n+=1;}),Ok(2));
+        assert_eq!(cleared,[a.address(),c.address()]);assert_eq!(p.validate(b,8),Ok(()));assert_eq!(p.validate(a,7),Err(MemoryError::Stale));
+        let reused=p.allocate(7).unwrap();assert_eq!(reused.address(),a.address());assert_eq!(p.validate(a,7),Err(MemoryError::Stale));assert_eq!(p.validate(reused,7),Ok(()));assert_eq!(p.allocated(),2);
     }
     #[test]
     fn quota_and_exhaustion_are_distinct() {

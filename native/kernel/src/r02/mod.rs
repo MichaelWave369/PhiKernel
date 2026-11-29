@@ -1,5 +1,5 @@
 //! R0.2 reference profile. Original R0.1 modes remain explicit regression paths.
-mod arch;
+pub(crate) mod arch;
 mod memory;
 mod runtime;
 mod storage;
@@ -25,6 +25,8 @@ pub fn enter(map: MemoryMap<'static>) -> ! {
 #[no_mangle]
 extern "efiapi" fn phi2_main_rust() -> ! {
     let map = unsafe { (*core::ptr::addr_of!(BOOT_MAP)).unwrap() };
+    #[cfg(phikernel_r03)]
+    if crate::MODE.starts_with("r03") { crate::r03::start(map); }
     // SAFETY: CPU0, interrupts disabled; this allocation is initialized exactly once.
     let memory = unsafe {
         let ptr = core::ptr::addr_of_mut!(MEMORY).cast::<memory::Memory>();
@@ -108,6 +110,8 @@ extern "efiapi" fn phi2_trap_rust(frame: *mut arch::Frame, root: u64) -> *const 
             core::ptr::addr_of!(arch::PHI2_FX),
         );
     }
+    #[cfg(phikernel_r03)]
+    if crate::MODE.starts_with("r03") { return crate::r03::trap(frame,root,address); }
     if unsafe { RUNNING } {
         let runtime = unsafe { &mut *core::ptr::addr_of_mut!(RUNTIME).cast::<runtime::Runtime>() };
         return runtime.trap(frame, root, address);
