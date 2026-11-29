@@ -1,0 +1,23 @@
+[package]
+name = "phikernel-native"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "kernel/src/lib.rs"
+
+[[bin]]
+name = "phikernel-native"
+path = "kernel/src/main.rs"
+test = false
+bench = false
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+
+[workspace]

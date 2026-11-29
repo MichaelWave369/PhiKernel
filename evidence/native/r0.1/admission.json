@@ -1,0 +1,11 @@
+{
+  "schema": "phikernel.native.admission.v1",
+  "status": "CANDIDATE_FOR_HUMAN_REVIEW",
+  "commit": "7c2fac55f3d1e76ee12072e4611262ffa8ecb1cb",
+  "source_sha256": "e1a8efbaa5b08c7c22e009e3049f545c7cc16f9077ba873a73002104b217a300",
+  "fingerprint": "48994111d4015240edbd764f24bccce6c1b7b2bbec601cfe57ef04f71bfece57",
+  "authority": "NONE",
+  "human_review_required": true,
+  "automatic_merge": false,
+  "note": "Technical evidence gate passed; relevance, uniqueness, minimality and accountability still require review."
+}

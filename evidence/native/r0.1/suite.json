@@ -1,0 +1,58 @@
+{
+  "schema": "phikernel.native.suite.v1",
+  "status": "PASS",
+  "vm_runs": {
+    "normal": {
+      "status": "PASS",
+      "returncode": 33,
+      "serial_sha256": "8f0ab8b4ad7f9e5777c57956a836a0054264489c9bb6af783b41d1a5abc25ab1",
+      "nonce": "a8bc2485fc2573eef49e99ba7da993d6"
+    },
+    "stale-key": {
+      "status": "PASS",
+      "returncode": 33,
+      "serial_sha256": "cc1fa84fe5e5f3b44e10bd13eff72fae64baa574c773a953ac0e699e701c0da6",
+      "nonce": "4a74a088100b6c912183d4a01e7a4696"
+    },
+    "panic": {
+      "status": "PASS",
+      "returncode": 35,
+      "serial_sha256": "e9fa3b3324fa9904fb6fd53b4a60d4a945ea9aacbb9395aeeb48a068036e6efb",
+      "nonce": "40685c327c319621985d22627fd10ff8"
+    },
+    "unexpected-fault": {
+      "status": "PASS",
+      "returncode": 35,
+      "serial_sha256": "c8d1ae8828cc98094225bc3f7b6565599e287d7310e43a000792a1ff98af3eb3",
+      "nonce": "65cd330ed2c841d0dcc69c4cae3351a7"
+    },
+    "cold-restart": {
+      "status": "PASS",
+      "returncode": 33,
+      "serial_sha256": "81b1b33b013bacf3b93a239c78351394fde09312def7b86ba0d2346bc6bed0dd",
+      "nonce": "27212d755851c36b15138ad78e283d5b"
+    }
+  },
+  "negative_rejections": [
+    "missing-evidence",
+    "wrong-source",
+    "wrong-commit",
+    "stale-transcript",
+    "hardware-claim",
+    "release-claim",
+    "simulated-evidence",
+    "wrong-page-fault",
+    "false-user-isolation",
+    "false-scheduler",
+    "corrupted-image-before-execution"
+  ],
+  "commit": "7c2fac55f3d1e76ee12072e4611262ffa8ecb1cb",
+  "source_sha256": "e1a8efbaa5b08c7c22e009e3049f545c7cc16f9077ba873a73002104b217a300",
+  "dirty": false,
+  "phase01": "EMULATION_VERIFIED",
+  "phase02": "IN_PROGRESS",
+  "phase03": "IN_PROGRESS",
+  "hardware_qualified": false,
+  "release_qualified": false,
+  "authority": "NONE"
+}

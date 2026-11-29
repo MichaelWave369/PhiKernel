@@ -1,0 +1,116 @@
+//! Only the declared QEMU reference platform is supported. All port I/O stays here.
+use core::{arch::asm, fmt};
+
+pub unsafe fn out8(port: u16, value: u8) {
+    // SAFETY: caller owns this hardware port in the single-CPU reference profile.
+    unsafe {
+        asm!("out dx, al", in("dx") port, in("al") value, options(nomem, nostack, preserves_flags));
+    }
+}
+pub unsafe fn in8(port: u16) -> u8 {
+    let value;
+    // SAFETY: caller owns this hardware port.
+    unsafe {
+        asm!("in al, dx", in("dx") port, out("al") value, options(nomem, nostack, preserves_flags));
+    }
+    value
+}
+unsafe fn out16(port: u16, value: u16) {
+    // SAFETY: caller owns this hardware port.
+    unsafe {
+        asm!("out dx, ax", in("dx") port, in("ax") value, options(nomem, nostack, preserves_flags));
+    }
+}
+
+pub fn init_serial() {
+    // SAFETY: COM1 is reserved for the kernel on the QEMU-only profile.
+    unsafe {
+        out8(0x3f9, 0);
+        out8(0x3fb, 0x80);
+        out8(0x3f8, 1);
+        out8(0x3f9, 0);
+        out8(0x3fb, 3);
+        out8(0x3fa, 0xc7);
+        out8(0x3fc, 0x0b);
+    }
+}
+
+pub struct Serial;
+impl fmt::Write for Serial {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        for byte in text.bytes() {
+            let mut ready = false;
+            for _ in 0..100_000 {
+                // SAFETY: COM1 line-status read; bounded even if device is absent.
+                if unsafe { in8(0x3fd) } & 0x20 != 0 {
+                    ready = true;
+                    break;
+                }
+                core::hint::spin_loop();
+            }
+            if !ready {
+                return Err(fmt::Error);
+            }
+            // SAFETY: COM1 transmission after ready indication.
+            unsafe {
+                out8(0x3f8, byte);
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A fresh runner challenge binds the transcript to this invocation, not an attestation.
+pub fn boot_nonce() -> Option<[u8; 32]> {
+    // SAFETY: QEMU fw_cfg PIO interface, firmware profile reserves ports 0x510/511.
+    unsafe {
+        out16(0x510, 0x19);
+        let mut count = 0u32;
+        for _ in 0..4 {
+            count = (count << 8) | in8(0x511) as u32;
+        }
+        if count > 256 {
+            return None;
+        }
+        for _ in 0..count {
+            let mut entry = [0u8; 64];
+            for b in &mut entry {
+                *b = in8(0x511);
+            }
+            let name = b"opt/phikernel/nonce";
+            if entry[8..8 + name.len()] != name[..] || entry[8 + name.len()] != 0 {
+                continue;
+            }
+            let size = u32::from_be_bytes(entry[..4].try_into().ok()?);
+            if size != 32 && size != 33 {
+                return None;
+            }
+            out16(0x510, u16::from_be_bytes(entry[4..6].try_into().ok()?));
+            let mut result = [0; 32];
+            for b in &mut result {
+                *b = in8(0x511);
+                if !b.is_ascii_hexdigit() {
+                    return None;
+                }
+            }
+            if size == 33 && in8(0x511) != 0 {
+                return None;
+            }
+            return Some(result);
+        }
+    }
+    None
+}
+
+pub fn exit(code: u32) -> ! {
+    // SAFETY: test-only isa-debug-exit; no firmware/runtime service is called.
+    unsafe {
+        asm!("out dx, eax", in("dx") 0xf4u16, in("eax") code, options(nomem, nostack));
+    }
+    loop {
+        // SAFETY: deterministic halted state when debug-exit is unavailable.
+        unsafe {
+            asm!("cli", "hlt", options(nomem, nostack));
+        }
+    }
+}
