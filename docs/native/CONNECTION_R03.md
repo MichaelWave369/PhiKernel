@@ -90,3 +90,26 @@ kernel-update transition. Production root custody and firmware replacement
 remain open. Models and probabilistic policy stay outside privileged execution.
 L-track Linux defaults and closed C-track v1/v2/v3 observations are unchanged;
 the v3 application observation does not acquire network claims or grants.
+
+## Additive ICMP echo candidate (post-#50)
+
+The existing one-device profile additionally proposes synchronous IPv4 echo on
+an owned, live, scoped peer socket, using the existing NETWORK route warrant.
+Loopback handles and stale handles cannot invoke it; arbitrary destinations,
+raw ICMP types, empty/oversized payloads and extra arguments are not admitted.
+The user-space service validates Ethernet/IP addresses, IPv4 length/flags/TTL,
+checksums, ICMP type/code, identifier, sequence and exact fresh challenge. No
+kernel protocol parser or new raw-device right is introduced. The three existing
+responsive VM cases must also exercise a real echo request and a reply after
+rejecting bad-checksum and wrong-sequence packets; the silent-peer case retains
+its original timeout gate. The independent peer preserves the additional three
+raw inputs and the verifier requires the native echo completion report. This is
+an implementation candidate until exact-head CI executes the expanded tests.
+It does not prove general ping, two-native-VM communication, IPv6, TCP, DHCP,
+DNS, concurrent block/NIC ownership, physical hardware or release qualification.
+
+Concurrent devices remain a separate dependency: the current runtime owns one
+Device, one Iommu, one driver slot and a fixed BDF/IRQ/IOVA. A combined profile
+must separate requester domains, context entries, interrupt routing, per-device
+revocation/reset and DMA ownership before accepting simultaneous I/O. Do not
+reuse a single global device domain or widen the existing warrants to do so.

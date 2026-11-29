@@ -85,6 +85,8 @@ pub const NET_OPEN: u64 = 48;
 pub const NET_SEND: u64 = 49;
 pub const NET_RECV: u64 = 50;
 pub const NET_CLOSE: u64 = 51;
+/// Synchronous echo on an existing live peer socket; not raw ICMP authority.
+pub const NET_ECHO: u64 = 52;
 pub const PEER_EXIT: u64 = 256;
 
 #[repr(C)]

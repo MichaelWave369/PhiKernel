@@ -76,6 +76,15 @@ def udp(payload: bytes, *, bad_checksum=False, wrong_port=False) -> bytes:
     ).ljust(60, b"\0")
 
 
+def echo_reply(payload: bytes, sequence: int, *, bad_checksum=False, wrong_sequence=False) -> bytes:
+    message = struct.pack("!BBHHH", 0, 0, 0, 0x3690, sequence ^ int(wrong_sequence)) + payload
+    c = checksum(message) ^ int(bad_checksum)
+    message = message[:2] + struct.pack("!H", c) + message[4:]
+    ip = struct.pack("!BBHHHBBH4s4s", 0x45, 0, 20 + len(message), 9, 0x4000, 64, 1, 0, PEER, GUEST)
+    ip = ip[:10] + struct.pack("!H", checksum(ip)) + ip[12:]
+    return (GUEST_MAC + PEER_MAC + b"\x08\x00" + ip + message).ljust(60, b"\0")
+
+
 def parse_guest(frame: bytes) -> tuple[str, bytes]:
     if not 60 <= len(frame) <= 512 or frame[6:12] != GUEST_MAC:
         raise ValueError("unbounded guest frame or source MAC")
@@ -99,7 +108,7 @@ def parse_guest(frame: bytes) -> tuple[str, bytes]:
         kind != b"\x08\x00"
         or frame[:6] != PEER_MAC
         or frame[14] != 0x45
-        or frame[23] != 17
+        or frame[23] not in (1, 17)
     ):
         raise ValueError("unexpected guest Ethernet/IP packet")
     size = struct.unpack_from("!H", frame, 16)[0]
@@ -109,9 +118,20 @@ def parse_guest(frame: bytes) -> tuple[str, bytes]:
         or checksum(frame[14:34])
         or frame[26:30] != GUEST
         or frame[30:34] != PEER
-        or struct.unpack_from("!H", frame, 20)[0] & 0x3FFF
+        or struct.unpack_from("!H", frame, 20)[0] & 0xBFFF
+        or frame[22] == 0
     ):
         raise ValueError("invalid guest IPv4")
+    if frame[23] == 1:
+        message = frame[34 : 14 + size]
+        if (
+            not 9 <= len(message) <= 392
+            or message[:2] != b"\x08\x00"
+            or checksum(message)
+            or struct.unpack_from("!HH", message, 4) != (0x3690, 2)
+        ):
+            raise ValueError("invalid guest ICMP echo request")
+        return "ICMP_ECHO_REQUEST", message[8:]
     source, target, length, c = struct.unpack_from("!HHHH", frame, 34)
     if (
         (source, target, length) != (LOCAL_PORT, PEER_PORT, size - 20)
@@ -256,6 +276,12 @@ class Peer:
                             "OVERSIZED_FOR_PROFILE",
                         )
                         self.send(udp(payload), "UDP_ECHO")
+                    elif kind == "ICMP_ECHO_REQUEST":
+                        if payload != b"PHI-NATIVE-ICMP4" + self.nonce.encode():
+                            raise ValueError("native ICMP challenge mismatch")
+                        self.send(echo_reply(payload, 2, bad_checksum=True), "BAD_ICMP_CHECKSUM")
+                        self.send(echo_reply(payload, 2, wrong_sequence=True), "WRONG_ICMP_SEQUENCE")
+                        self.send(echo_reply(payload, 2), "ICMP_ECHO_REPLY")
         except (OSError, ValueError) as error:
             if not self.stop.is_set():
                 self.error = str(error)

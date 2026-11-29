@@ -10,6 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from network_peer import (
     checksum,
     udp,
+    echo_reply,
     decode_wire,
     classify_guest,
     parse_guest,
@@ -78,6 +79,26 @@ class NetworkHostTests(unittest.TestCase):
                 classify_guest(invalid, first_frame=first)
         with self.assertRaises(ValueError):
             parse_guest(frame)
+
+    def test_icmp_request_parser_and_peer_negative_inputs(self):
+        payload = b"odd ICMP!"
+        response = echo_reply(payload, 2)
+        self.assertEqual(checksum(response[14:34]), 0)
+        self.assertEqual(checksum(response[34:42 + len(payload)]), 0)
+        self.assertNotEqual(checksum(echo_reply(payload, 2, bad_checksum=True)[34:42 + len(payload)]), 0)
+        self.assertEqual(struct.unpack_from("!H", echo_reply(payload, 2, wrong_sequence=True), 40)[0], 3)
+        request = bytearray(response)
+        request[:6], request[6:12] = PEER_MAC, GUEST_MAC
+        request[26:30], request[30:34] = GUEST, PEER
+        request[34] = 8
+        request[36:38] = bytes(2)
+        struct.pack_into("!H", request, 36, checksum(request[34:42 + len(payload)]))
+        self.assertEqual(parse_guest(bytes(request)), ("ICMP_ECHO_REQUEST", payload))
+        for offset in (14, 16, 20, 23, 24, 26, 34, 36, 38, 40, 42):
+            bad = bytearray(request)
+            bad[offset] ^= 1
+            with self.subTest(offset=offset), self.assertRaises(ValueError):
+                parse_guest(bytes(bad))
 
     def test_raw_capture_decoder_rejects_truncation_excess_and_oversized_frames(self):
         frame = bytes(60)
