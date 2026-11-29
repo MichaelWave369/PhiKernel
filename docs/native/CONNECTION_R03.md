@@ -1,0 +1,82 @@
+# CONNECTION: isolated native network reference
+
+This is the separately selected `r03-network` candidate for Phase 07 #40. It
+extends the original nine-phase plan, retaining all 49 prior VM acceptance cases.
+The implementation uses one modern VirtIO network function at PCI `00:05.0`
+(`1af4:1041`), one vCPU and a local anonymous-socket test peer. It does not attach
+a writable disk or establish simultaneous storage/network device ownership.
+The existing storage and authenticated-kernel profiles remain separate gates.
+
+| Process | Current warrant | Boundary |
+| --- | --- | --- |
+| Driver, UID 0 | MMIO/DMA/IRQ plus NETWORK, 71 | Four MMIO pages, private 128-KiB DMA arena, vector 65, VT-d and interrupt remapping |
+| Network service, UID 0 | NETWORK plus RAW_NETWORK, 2112 | Raw frame IPC; Ethernet/ARP/IPv4/UDP parsing runs at ring 3 |
+| Original application, UID 1001 | NETWORK, 64 | Eight owner/boot/generation/expiry socket handles, scoped destination and port |
+| Permission probe, UID 1002 | None | Lookup, guessed endpoint sends and hardware access must fail |
+| Compute and PCI-I/O probes | None | Independent execution and actual CPU I/O denial remain required |
+
+Every ELF and role warrant is authenticated before admission. `PHINET04` is a
+separate driver policy from the block warrant. Lookup and send use the same
+current route-right rule; a token is not a credential. The kernel stamps IPC
+sender/UID/rights and checks buffers, reply ownership and lifetime. Network
+authority cannot obtain raw driver access without RAW_NETWORK. Driver MMIO,
+DMA frames and MSI-X follow the retained revocation/restart contract.
+
+The original split-queue driver negotiates modern VirtIO, ACCESS_PLATFORM, MAC
+and mergeable receive buffers. It uses two 16-entry queues and 2048-byte receive
+buffers, validating a one-buffer 12-byte header. Ring, receive and transmit
+ranges are disjoint by construction and compile-time bounds. Input beyond the
+512-byte service-frame limit is dropped within the owned DMA arena. Checked
+timer deadlines bound IRQ waits in this selected profile; legacy callers retain
+their existing behavior.
+
+The isolated service implements bounded ARP request/reply resolution, static
+IPv4 and UDP, plus local loopback delivery. UDP payloads are 1–384 bytes, with
+checksums required; IPv4 options, fragmentation, reserved flags and empty
+datagrams are outside this profile. Sockets are scoped to the test peer or
+loopback and port 3691, with one pending datagram per handle, eight handles and
+finite tick lifetimes. Close and process exit clear queued data and descriptors.
+The original program executes permission, stale/invalid/expired handle and
+allocation-exhaustion tests before the actual network exchange.
+
+`network_suite.py` builds the image twice and requires four actual QEMU processes:
+normal Ethernet/ARP/IPv4/UDP exchange; driver `UD2` and fresh authorized restart;
+out-of-domain DMA rejection and restart; and an unresponsive peer with bounded
+native IRQ timeouts. The peer records raw guest frames and explicitly labeled
+host test inputs. It verifies guest wire checksums and a fresh UDP challenge;
+malformed ARP, Ethernet, IPv4 and UDP inputs exercise containment. Loopback is
+reported separately from NIC traffic. Positive cases additionally replay the
+retained CPU privilege, independent CR3, guard, tick/accounting, hardware-denial,
+device-revocation and baseline reclamation contract. Host fixtures are not VM
+evidence. Exact published-head CI remains the promotion gate.
+
+Development failures remain labeled: the first run exposed an IPC route still
+requiring the block warrant; real receive-header diagnostics then established
+QEMU's feature-dependent buffer count; a further packet run caught overlapping
+transmit/receive storage. The final rules use shared route authorization,
+explicit feature negotiation and disjoint bounded DMA ranges. Failed captures
+earn no qualification credit and remain available beside accepted evidence.
+
+The DMA-negative case may produce one exact 60-byte zero-filled QEMU frame after
+the blocked DMA read. It is preserved as a negative artifact and never counted
+as valid ARP/UDP traffic. Acceptance additionally requires the actual IOMMU
+fault/canary evidence, resource revocation, fresh driver admission and a complete
+valid exchange afterward. Other malformed guest output remains a rejection.
+Deferred IRQ timeout returns are recorded explicitly in the native errno log.
+
+Protocol references are the [VirtIO 1.2 specification](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html),
+[RFC 826](https://www.rfc-editor.org/rfc/rfc826),
+[RFC 791](https://www.rfc-editor.org/rfc/rfc791),
+[RFC 768](https://www.rfc-editor.org/rfc/rfc768), and
+[QEMU network invocation](https://www.qemu.org/docs/master/system/invocation.html).
+QEMU's v8.2.2 `hw/net/virtio-net.c` was inspected to understand receive-header
+population; its implementation is not imported into this original driver.
+
+This demonstrates a fixed one-peer program and bounded protocol subset. It
+does not qualify TCP, DNS, DHCP, routing, general sockets, graphics/input, a
+network recovery environment, deployment, physical hardware or a release.
+The selected EFI image is trusted unchanged; this is not an additional tested
+kernel-update transition. Production root custody and firmware replacement
+remain open. Models and probabilistic policy stay outside privileged execution.
+L-track Linux defaults and closed C-track v1/v2/v3 observations are unchanged;
+the v3 application observation does not acquire network claims or grants.

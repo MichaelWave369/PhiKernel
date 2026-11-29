@@ -17,7 +17,8 @@ pub const DISPLAY: u64 = 128;
 pub const INPUT: u64 = 256;
 pub const UPDATE: u64 = 512;
 pub const BOOT_INSTALL: u64 = 1024;
-pub const RIGHTS: u64 = 2047;
+pub const RAW_NETWORK: u64 = 2048;
+pub const RIGHTS: u64 = 4095;
 // RFC 8032 test public key. This explicitly selected research profile does not
 // claim production key custody, Secure Boot or release qualification.
 pub const DEVELOPMENT_ROOT: [u8; 32] = [
@@ -81,6 +82,7 @@ pub fn authenticate_header(raw: &[u8], key: &[u8; 32]) -> Result<Manifest, Error
         || length > 8 * 1024 * 1024
         || rights & !RIGHTS != 0
         || (rights & FS_WRITE != 0 && rights & FS_READ == 0)
+        || (rights & RAW_NETWORK != 0 && rights & NETWORK == 0)
     {
         return Err(Error::Policy);
     }
@@ -170,4 +172,9 @@ pub fn driver_policy() -> [u8; 32] {
 }
 pub fn application_channel() -> [u8; 32] {
     hash(b"PhiKernel R0.3 application channel")
+}
+pub fn network_driver_policy() -> [u8; 32] {
+    let mut warrant = driver_policy();
+    warrant[..8].copy_from_slice(b"PHINET04");
+    warrant
 }

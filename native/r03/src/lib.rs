@@ -5,6 +5,7 @@ pub mod boot_contract;
 pub mod elf;
 pub mod fs;
 pub mod image_manifest;
+pub mod net;
 pub mod protocol;
 #[cfg(test)]
 mod tests;

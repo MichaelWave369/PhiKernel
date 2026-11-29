@@ -61,6 +61,7 @@ def capture(
     tpm_state: Path | None,
     swtpm: Path | None,
     timeout: int,
+    extra_fds: tuple[int, ...] = (),
 ) -> None:
     """Shared real-QEMU capture; callers independently verify their contracts."""
     process = None
@@ -68,7 +69,7 @@ def capture(
     lock = None
     log = None
     try:
-        fds = ()
+        fds = extra_fds
         if tpm_state is not None:
             if swtpm is None:
                 raise ValueError("swtpm executable required")
@@ -98,7 +99,7 @@ def capture(
                 stderr=log,
             )
             tpm_control.close()
-            fds = (qemu_control.fileno(),)
+            fds += (qemu_control.fileno(),)
             cmd += [
                 "-chardev",
                 "socket,id=chrtpm,fd=" + str(qemu_control.fileno()),

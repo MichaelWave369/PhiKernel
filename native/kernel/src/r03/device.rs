@@ -103,7 +103,12 @@ impl Device {
                 }
             }
         }
-        if pci(BDF, 0) != 0x10421af4 {
+        let id = if crate::MODE == "r03-network" {
+            0x1041u32
+        } else {
+            0x1042u32
+        };
+        if pci(BDF, 0) != ((id << 16) | 0x1af4) {
             fail("R03_MODERN_BLOCK_ID");
         }
         let mut cap = byte(BDF, 0x34) & !3;
@@ -180,7 +185,7 @@ impl Device {
         if unsafe { read8(kernel[0] + 20) } != 0 {
             fail("R03_DEVICE_RESET");
         }
-        emit("r03_pci_device",format_args!(",\"bdf\":{},\"vendor\":6900,\"device_id\":4162,\"root_functions\":{},\"mmio_pages\":4,\"msix_table_private\":true",BDF,functions));
+        emit("r03_pci_device",format_args!(",\"bdf\":{},\"vendor\":6900,\"device_id\":{},\"root_functions\":{},\"mmio_pages\":4,\"msix_table_private\":true",BDF,id,functions));
         Self {
             physical,
             kernel,

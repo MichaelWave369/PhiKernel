@@ -180,3 +180,54 @@ jobs:
             native/out/ci-boot/**/kernel-rollback-ticket.bin
             native/out/ci-boot/**/disk-after.img.gz
             !native/out/ci-boot/private-tpm-*/**
+
+  native-network-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - name: Check out the exact proposed source head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Prepare isolated network reference tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y qemu-system-x86 ovmf binutils python3-venv
+          rustup toolchain install 1.91.1 --profile minimal --target x86_64-unknown-uefi --target x86_64-unknown-none
+          python3 -m venv "$RUNNER_TEMP/phikernel-network-python"
+          "$RUNNER_TEMP/phikernel-network-python/bin/pip" install cryptography==50.0.0
+          echo "$RUNNER_TEMP/phikernel-network-python/bin" >> "$GITHUB_PATH"
+      - name: Check packet, ownership and closed evidence contracts
+        env:
+          RUST_MIN_STACK: "16777216"
+        run: |
+          python native/tools/r03_deps.py --out native/out/r03-dependencies
+          cargo +1.91.1 --config native/out/r03-dependencies/cargo-source.toml test \
+            --manifest-path native/r03/Cargo.toml --lib --locked --offline --target x86_64-unknown-linux-gnu
+          python -m unittest discover -s native/tests -v
+      - name: Execute actual NIC, driver fault, DMA fault and peer-timeout cases
+        run: |
+          python native/tools/network_suite.py --out native/out/ci-network \
+            --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+      - name: Preserve source, image, Ethernet captures and raw CPU evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: native-network-${{ github.event.pull_request.head.sha || github.sha }}
+          retention-days: 30
+          if-no-files-found: warn
+          path: |
+            native/out/ci-network/**/*.json
+            native/out/ci-network/**/*.log
+            native/out/ci-network/**/*.frames
+            native/out/ci-network/**/qemu.stdout
+            native/out/ci-network/**/qemu.stderr
+            native/out/ci-network/network/BOOTX64.EFI
+            native/out/ci-network/network/phikernel.img
+            native/out/ci-network/network/**/*.elf
+            native/out/ci-network/network/**/*.manifest
+            native/out/ci-network/network/**/licenses/**
