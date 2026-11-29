@@ -102,3 +102,12 @@ fixed task/service policy, unsigned research images and an honest host/compiler.
 No Linux kernel is in the guest. Linux remains the development host and L-track
 substrate. No physical disk, workstation firmware or host bootloader was changed.
 Defense Factory is excluded; no independent audit or release assurance is claimed.
+
+## Saved clean acceptance checkpoint
+
+The prepared clean source passed all five R0.1 and nine R0.2 VM cases. The exact
+published source `632b0b65c740daff8d76f9654c53d069bfc5f9ee` then independently passed
+all nine R0.2 VM cases and exported v2 metadata. Its four two-build images, nineteen
+parser rejections, raw logs, disk snapshots and exact identities are retained in
+[evidence/native/r0.2](../../evidence/native/r0.2/README.md). The original prepared
+regression identity is separately labeled. Current-head CI remains a separate gate.

@@ -1,1 +1,2 @@
 evidence/native/**/*.serial.log -text -diff
+evidence/native/**/serial.log -text -diff
