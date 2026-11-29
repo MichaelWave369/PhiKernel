@@ -1,0 +1,30 @@
+{
+  "schema": "phikernel.native.service-compatibility.v1",
+  "scope": "ORIGINAL_NATIVE_REFERENCE_IMPLEMENTATION",
+  "preservation_registry": "legacy-hardware.json",
+  "archived_driver_statuses_changed": false,
+  "candidate_status": "IMPLEMENTED_AWAITING_EXACT_HEAD_CI",
+  "service": "ring-3 modern VirtIO block",
+  "hardware_ids": [
+    "1af4:1042"
+  ],
+  "reference_bdf": 40,
+  "required_iommu": {
+    "dma_translation": true,
+    "interrupt_remapping": true,
+    "address_bits": 39
+  },
+  "required_evidence": [
+    "native/out/ci-r03/suite.json",
+    "native/out/ci-r03/dma-fault-run/serial.log",
+    "native/out/ci-r03/driver-fault-run/serial.log",
+    "native/out/ci-r03/r03/services/driver-capabilities.json"
+  ],
+  "independent_virtual_compatibility": {
+    "local_qemu_version": "10.0.13",
+    "ci_runner": "Ubuntu 24.04 QEMU 8.2, pending exact-head result"
+  },
+  "physical_hardware_qualified": false,
+  "general_device_support": false,
+  "release_qualified": false
+}

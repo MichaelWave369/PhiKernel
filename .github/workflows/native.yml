@@ -70,3 +70,57 @@ jobs:
             native/out/ci-r02/*/phikernel.img
             native/out/ci-r02/*/licenses/*
             native/out/ci-r02/*.img
+
+  continuity-senses-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out the exact proposed source head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Prepare isolated native service tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y qemu-system-x86 ovmf binutils swtpm python3-venv
+          rustup toolchain install 1.91.1 --profile minimal --target x86_64-unknown-uefi --target x86_64-unknown-none
+          python3 -m venv "$RUNNER_TEMP/phikernel-r03-python"
+          "$RUNNER_TEMP/phikernel-r03-python/bin/pip" install cryptography==50.0.0
+          echo "$RUNNER_TEMP/phikernel-r03-python/bin" >> "$GITHUB_PATH"
+      - name: Check filesystem, executable and authorization contracts offline
+        env:
+          RUST_MIN_STACK: "16777216"
+        run: |
+          python native/tools/r03_deps.py --out native/out/r03-dependencies
+          cargo +1.91.1 --config native/out/r03-dependencies/cargo-source.toml test \
+            --manifest-path native/r03/Cargo.toml --lib --locked --offline --target x86_64-unknown-linux-gnu
+          python -m unittest discover -s native/tests -v
+      - name: Execute real storage, driver fault, TPM update and recovery cases
+        run: |
+          python native/tools/r03_suite.py --out native/out/ci-r03 --require-clean \
+            --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd --swtpm /usr/bin/swtpm
+      - name: Export bounded authority-free R0.3 observation
+        run: python native/tools/r03_observation.py --suite native/out/ci-r03 --output native/out/ci-r03/observation-v3.json
+      - name: Preserve exact source, images, raw logs and disposable data snapshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: native-continuity-senses-${{ github.event.pull_request.head.sha || github.sha }}
+          retention-days: 30
+          if-no-files-found: warn
+          path: |
+            native/out/ci-r03/**/*.json
+            native/out/ci-r03/**/*.log
+            native/out/ci-r03/**/qemu.stdout
+            native/out/ci-r03/**/qemu.stderr
+            native/out/ci-r03/**/BOOTX64.EFI
+            native/out/ci-r03/**/phikernel.img
+            native/out/ci-r03/**/*.elf
+            native/out/ci-r03/**/*.manifest
+            native/out/ci-r03/**/rollback-ticket.bin
+            native/out/ci-r03/*.img
+            native/out/ci-r03/**/licenses/**

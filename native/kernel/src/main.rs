@@ -6,6 +6,8 @@ mod arch;
 mod io;
 mod paging;
 mod r02;
+#[cfg(phikernel_r03)]
+mod r03;
 use core::{
     arch::{asm, x86_64::__cpuid},
     fmt::{self, Write},
@@ -69,6 +71,8 @@ pub extern "efiapi" fn efi_main(image: uefi::Handle, table: *mut uefi::SystemTab
     // Copy only function pointers needed for the retry sequence; no later firmware calls.
     let (get_map, exit_boot) =
         unsafe { ((*services).get_memory_map, (*services).exit_boot_services) };
+    #[cfg(phikernel_r03)]
+    if MODE.starts_with("r03") { r03::platform::capture(table); }
     let mut map_size = 0;
     let mut stride = 0;
     let mut version = 0;
@@ -155,7 +159,7 @@ fn kernel_entry(map: MemoryMap<'static>) -> ! {
     if MODE == "panic" {
         panic!("intentional post-handoff panic");
     }
-    if MODE.starts_with("r02") {
+    if MODE.starts_with("r02") || MODE.starts_with("r03") {
         if extended & (1 << 20) == 0 || basic.edx & (1 << 9) == 0
             || basic.edx & (7 << 24) != (7 << 24) { fail("R02_CPU_FEATURES"); }
         r02::enter(map);

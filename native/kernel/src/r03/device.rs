@@ -1,0 +1,418 @@
+//! Kernel device grant and VT-d enforcement. Untrusted user driver receives
+//! selected MMIO pages and its own DMA arena, never PCI config or translation tables.
+use super::memory::{Memory, Space, NX, UC, WRITE};
+use crate::{emit, fail, io};
+use core::sync::atomic::{fence, Ordering};
+use phikernel_native_r03::protocol as p;
+pub const BDF: u16 = 5 << 3;
+const DMA_OWNER: u64 = 900;
+const IOMMU_OWNER: u64 = 2;
+#[repr(C, align(4096))]
+struct Canary([u8; 4096]);
+static mut CANARY: Canary = Canary([0xa5; 4096]);
+pub fn forbidden_address() -> u64 {
+    core::ptr::addr_of!(CANARY) as u64
+}
+pub unsafe fn read32(address: u64) -> u32 {
+    unsafe { (address as *const u32).read_volatile() }
+}
+pub unsafe fn write32(address: u64, value: u32) {
+    unsafe {
+        (address as *mut u32).write_volatile(value);
+    }
+}
+pub unsafe fn read64(address: u64) -> u64 {
+    unsafe { (address as *const u64).read_volatile() }
+}
+pub unsafe fn write64(address: u64, value: u64) {
+    unsafe {
+        (address as *mut u64).write_volatile(value);
+    }
+}
+unsafe fn read8(address: u64) -> u8 {
+    unsafe { (address as *const u8).read_volatile() }
+}
+unsafe fn write8(address: u64, value: u8) {
+    unsafe {
+        (address as *mut u8).write_volatile(value);
+    }
+}
+pub fn pci(bdf: u16, offset: u8) -> u32 {
+    unsafe {
+        io::out32(
+            0xcf8,
+            0x80000000 | (bdf as u32) << 8 | (offset as u32 & 252),
+        );
+        io::in32(0xcfc)
+    }
+}
+fn pci16(bdf: u16, offset: u8, value: u16) {
+    unsafe {
+        io::out32(
+            0xcf8,
+            0x80000000 | (bdf as u32) << 8 | (offset as u32 & 252),
+        );
+        io::out16(0xcfc + (offset & 2) as u16, value);
+    }
+}
+fn byte(bdf: u16, offset: u8) -> u8 {
+    (pci(bdf, offset) >> ((offset & 3) * 8)) as u8
+}
+fn bar(bdf: u16, index: u8) -> u64 {
+    if index >= 6 {
+        fail("R03_PCI_BAR_INDEX");
+    }
+    let low = pci(bdf, 16 + index * 4);
+    if low & 1 != 0 || low & !15 == 0 {
+        fail("R03_MMIO_BAR_REQUIRED");
+    }
+    if (low >> 1) & 3 == 2 {
+        if index == 5 {
+            fail("R03_PCI_BAR64");
+        }
+        (low as u64 & !15) | ((pci(bdf, 20 + index * 4) as u64) << 32)
+    } else {
+        low as u64 & !15
+    }
+}
+#[derive(Clone, Copy)]
+pub struct Device {
+    pub physical: [u64; 4],
+    pub kernel: [u64; 4],
+    pub multiplier: u32,
+    msix: u64,
+    msix_cap: u8,
+    pub generation: u64,
+    pub dma: [u64; p::DMA_PAGES],
+    pub live: bool,
+}
+impl Device {
+    pub fn discover(memory: &mut Memory) -> Self {
+        let mut functions = 0;
+        for slot in 0..32 {
+            for function in 0..8 {
+                let bdf = (slot * 8 + function) as u16;
+                let id = pci(bdf, 0);
+                if id & 65535 != 65535 {
+                    functions += 1;
+                    // No firmware-programmed VirtIO device keeps DMA authority.
+                    if id & 65535 == 0x1af4 {
+                        let cmd = pci(bdf, 4) as u16;
+                        pci16(bdf, 4, cmd & !4);
+                    }
+                }
+            }
+        }
+        if pci(BDF, 0) != 0x10421af4 {
+            fail("R03_MODERN_BLOCK_ID");
+        }
+        let mut cap = byte(BDF, 0x34) & !3;
+        let mut seen = [false; 64];
+        let mut physical = [0u64; 4];
+        let mut multiplier = 0;
+        let mut msix = 0;
+        let mut msix_cap = 0;
+        for _ in 0..48 {
+            if cap == 0 {
+                break;
+            }
+            if cap < 64 || cap & 3 != 0 || seen[(cap / 4) as usize] {
+                fail("R03_PCI_CAP_CHAIN");
+            }
+            seen[(cap / 4) as usize] = true;
+            let kind = byte(BDF, cap);
+            if kind == 9 {
+                if cap > 240 {
+                    fail("R03_PCI_CAP_BOUNDS");
+                }
+                let length = byte(BDF, cap + 2);
+                let cfg = byte(BDF, cap + 3);
+                let index = byte(BDF, cap + 4);
+                if (1..=4).contains(&cfg) {
+                    if length < 16
+                        || cap as usize + length as usize > 256
+                        || physical[cfg as usize - 1] != 0
+                    {
+                        fail("R03_VIRTIO_CAP");
+                    }
+                    let offset = pci(BDF, cap + 8) as u64;
+                    let bytes = pci(BDF, cap + 12) as u64;
+                    if offset & 4095 != 0 || bytes < 4 {
+                        fail("R03_MMIO_PAGE_SCOPE");
+                    }
+                    physical[cfg as usize - 1] = bar(BDF, index)
+                        .checked_add(offset)
+                        .unwrap_or_else(|| fail("R03_BAR_OVERFLOW"));
+                    if cfg == 2 {
+                        if length < 20 {
+                            fail("R03_NOTIFY_CAP");
+                        }
+                        multiplier = pci(BDF, cap + 16);
+                    }
+                }
+            } else if kind == 0x11 {
+                if cap > 244 {
+                    fail("R03_MSIX_CAP_BOUNDS");
+                }
+                msix_cap = cap;
+                let table = pci(BDF, cap + 4);
+                msix = bar(BDF, (table & 7) as u8) + (table as u64 & !7);
+                pci16(BDF, cap + 2, ((pci(BDF, cap) >> 16) as u16) | 0x4000);
+            }
+            cap = byte(BDF, cap + 1) & !3;
+        }
+        if physical.iter().any(|&v| v == 0) || msix == 0 || multiplier == 0 {
+            fail("R03_DEVICE_CAPABILITIES");
+        }
+        let mut kernel = [0u64; 4];
+        for i in 0..4 {
+            kernel[i] = memory.mmio(physical[i]);
+        }
+        if physical.iter().any(|&page| page == msix & !4095) {
+            fail("R03_MSIX_USER_OVERLAP");
+        }
+        let msix = memory.mmio(msix);
+        let command = pci(BDF, 4) as u16;
+        pci16(BDF, 4, (command | 2 | (1 << 10)) & !4);
+        unsafe {
+            write8(kernel[0] + 20, 0);
+        }
+        if unsafe { read8(kernel[0] + 20) } != 0 {
+            fail("R03_DEVICE_RESET");
+        }
+        emit("r03_pci_device",format_args!(",\"bdf\":{},\"vendor\":6900,\"device_id\":4162,\"root_functions\":{},\"mmio_pages\":4,\"msix_table_private\":true",BDF,functions));
+        Self {
+            physical,
+            kernel,
+            multiplier,
+            msix,
+            msix_cap,
+            generation: 0,
+            dma: [0; p::DMA_PAGES],
+            live: false,
+        }
+    }
+    pub fn assign(
+        &mut self,
+        memory: &mut Memory,
+        space: &mut Space,
+        iommu: &mut Iommu,
+    ) -> p::DeviceInfo {
+        if self.live {
+            fail("R03_DEVICE_DOUBLE_OWNER");
+        }
+        self.generation += 1;
+        for (i, &physical) in self.physical.iter().enumerate() {
+            memory
+                .map_user(space, p::MMIO + i as u64 * 4096, physical, WRITE | NX | UC)
+                .unwrap();
+        }
+        for i in 0..p::DMA_PAGES {
+            self.dma[i] = memory.page(DMA_OWNER);
+            memory
+                .map_user(space, p::DMA + i as u64 * 4096, self.dma[i], WRITE | NX)
+                .unwrap();
+        }
+        iommu.bind(BDF, self.generation as u16, &self.dma);
+        unsafe {
+            write32(self.msix + 12, 1);
+            write32(self.msix, 0xfee00010);
+            write32(self.msix + 4, 0);
+            write32(self.msix + 8, 0);
+            write32(self.msix + 12, 0);
+        }
+        pci16(
+            BDF,
+            self.msix_cap + 2,
+            ((pci(BDF, self.msix_cap) >> 16) as u16 | 0x8000) & !0x4000,
+        );
+        pci16(BDF, 4, pci(BDF, 4) as u16 | 6 | (1 << 10));
+        self.live = true;
+        emit("r03_device_grant",format_args!(",\"bdf\":{},\"owner\":{},\"generation\":{},\"dma_pages\":{},\"iova\":{},\"irq\":65,\"iommu\":true,\"interrupt_remapping\":true",BDF,space.owner,self.generation,p::DMA_PAGES,p::IOVA));
+        p::DeviceInfo {
+            version: 3,
+            generation: self.generation,
+            device: BDF as u64,
+            common: p::MMIO,
+            notify: p::MMIO + 4096,
+            isr: p::MMIO + 8192,
+            configuration: p::MMIO + 12288,
+            notify_multiplier: self.multiplier as u64,
+            dma: p::DMA,
+            iova: p::IOVA,
+            dma_bytes: p::DMA_PAGES as u64 * 4096,
+            capability: 0,
+            forbidden_iova: core::ptr::addr_of!(CANARY) as u64,
+            inject: 0,
+        }
+    }
+    pub fn revoke(&mut self, memory: &mut Memory, iommu: &mut Iommu) {
+        if !self.live {
+            return;
+        }
+        pci16(
+            BDF,
+            self.msix_cap + 2,
+            ((pci(BDF, self.msix_cap) >> 16) as u16) | 0x4000,
+        );
+        pci16(BDF, 4, (pci(BDF, 4) as u16) & !4);
+        unsafe {
+            write8(self.kernel[0] + 20, 0);
+        }
+        for _ in 0..1000000 {
+            if unsafe { read8(self.kernel[0] + 20) } == 0 {
+                break;
+            }
+        }
+        if unsafe { read8(self.kernel[0] + 20) } != 0 || pci(BDF, 4) & 4 != 0 {
+            fail("R03_DEVICE_REVOKE_READBACK");
+        }
+        iommu.unbind(BDF);
+        let pages = memory.release_owner(DMA_OWNER);
+        self.dma = [0; p::DMA_PAGES];
+        self.live = false;
+        emit("r03_device_revoke",format_args!(",\"bdf\":{},\"generation\":{},\"dma_pages_reclaimed\":{},\"bus_master_disabled\":true,\"translations_invalidated\":true",BDF,self.generation,pages));
+    }
+    pub fn canary_ok(&self) -> bool {
+        let p = core::ptr::addr_of!(CANARY).cast::<u8>();
+        (0..4096).all(|i| unsafe { p.add(i).read_volatile() == 0xa5 })
+    }
+}
+pub struct Iommu {
+    base: u64,
+    context: u64,
+    pdpt: u64,
+    pt: u64,
+    cap: u64,
+    ecap: u64,
+    commands: u32,
+}
+impl Iommu {
+    pub fn new(memory: &mut Memory, physical: u64) -> Self {
+        let base = memory.mmio(physical);
+        let cap = unsafe { read64(base + 8) };
+        let ecap = unsafe { read64(base + 16) };
+        if cap & 0x200 == 0 || ecap & 8 == 0 || unsafe { read32(base) } == u32::MAX {
+            fail("R03_IOMMU_CAPABILITY");
+        }
+        if unsafe { read32(base + 28) } & ((1 << 31) | (1 << 25)) != 0 {
+            fail("R03_IOMMU_ALREADY_OWNED");
+        }
+        let root = memory.page(IOMMU_OWNER);
+        let context = memory.page(IOMMU_OWNER);
+        let pdpt = memory.page(IOMMU_OWNER);
+        let pd = memory.page(IOMMU_OWNER);
+        let pt = memory.page(IOMMU_OWNER);
+        let irt = memory.page(IOMMU_OWNER);
+        unsafe {
+            write64(root, context | 1);
+            write64(pdpt, pd | 3);
+            write64(pd + ((p::IOVA >> 21) & 511) * 8, pt | 3);
+            write64(irt, 1 | (65 << 16));
+            write64(irt + 8, BDF as u64 | (1 << 18));
+            write32(base + 0x38, 1 << 31);
+            write64(base + 0x20, root);
+        }
+        let mut value = Self {
+            base,
+            context,
+            pdpt,
+            pt,
+            cap,
+            ecap,
+            commands: 0,
+        };
+        value.command(30);
+        unsafe {
+            write64(base + 0xb8, irt | 7);
+        }
+        value.command(24);
+        value.commands |= 1 << 25;
+        value.command(25);
+        value.commands |= 1 << 31;
+        value.command(31);
+        value.invalidate();
+        emit("r03_iommu",format_args!(",\"register_base\":{},\"cap\":{},\"ecap\":{},\"translation_enabled\":true,\"interrupt_remapping\":true,\"compatibility_interrupts\":false,\"address_bits\":39,\"default_deny\":true",physical,cap,ecap));
+        value
+    }
+    fn command(&mut self, bit: u32) {
+        unsafe {
+            write32(self.base + 0x18, self.commands | (1 << bit));
+        }
+        for _ in 0..1000000 {
+            if unsafe { read32(self.base + 0x1c) } & (1 << bit) != 0 {
+                return;
+            }
+        }
+        fail("R03_IOMMU_COMMAND_TIMEOUT")
+    }
+    fn invalidate(&mut self) {
+        fence(Ordering::SeqCst);
+        unsafe {
+            write64(self.base + 0x28, (1 << 63) | (1 << 61));
+        }
+        let mut done = false;
+        for _ in 0..1000000 {
+            if unsafe { read64(self.base + 0x28) } & (1 << 63) == 0 {
+                done = true;
+                break;
+            }
+        }
+        if !done {
+            fail("R03_CONTEXT_INVALIDATION");
+        }
+        let offset = ((self.ecap >> 8) & 0x3ff) * 16 + 8;
+        unsafe {
+            write64(
+                self.base + offset,
+                (1 << 63) | (1 << 60) | (1 << 49) | (1 << 48),
+            );
+        }
+        for _ in 0..1000000 {
+            if unsafe { read64(self.base + offset) } & (1 << 63) == 0 {
+                return;
+            }
+        }
+        fail("R03_IOTLB_INVALIDATION")
+    }
+    pub fn bind(&mut self, bdf: u16, domain: u16, frames: &[u64; p::DMA_PAGES]) {
+        unsafe {
+            for (i, &frame) in frames.iter().enumerate() {
+                write64(self.pt + i as u64 * 8, frame | 3);
+            }
+            write64(
+                self.context + bdf as u64 * 16 + 8,
+                1 | ((domain as u64) << 8),
+            );
+            write64(self.context + bdf as u64 * 16, self.pdpt | 1);
+        }
+        self.invalidate();
+    }
+    pub fn unbind(&mut self, bdf: u16) {
+        unsafe {
+            write64(self.context + bdf as u64 * 16, 0);
+        }
+        self.invalidate();
+        unsafe {
+            for i in 0..p::DMA_PAGES {
+                write64(self.pt + i as u64 * 8, 0);
+            }
+        }
+        self.invalidate();
+    }
+    pub fn fault(&mut self) -> Option<(u16, u64, u8)> {
+        let offset = ((self.cap >> 24) & 1023) * 16;
+        let high = unsafe { read64(self.base + offset + 8) };
+        if high & (1 << 63) == 0 {
+            return None;
+        }
+        let address = unsafe { read64(self.base + offset) };
+        let sid = high as u16;
+        let reason = (high >> 32) as u8;
+        unsafe {
+            write64(self.base + offset + 8, 1 << 63);
+            write32(self.base + 0x34, 1);
+        }
+        Some((sid, address, reason))
+    }
+}

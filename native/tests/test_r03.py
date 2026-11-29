@@ -1,0 +1,101 @@
+"""Host-only parser and containment tests; fixtures are never VM evidence."""
+
+import hashlib
+import json
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from r03_disk import decode_snapshot, inspect, DISK_BYTES
+from r03_run import disposable
+from r03_verify import verify
+
+
+def snapshot():
+    raw = bytearray(64 + 32 * 80 + 3)
+    raw[:8] = b"PHIFS003"
+    struct.pack_into("<Q", raw, 8, 7)
+    struct.pack_into("<I", raw, 32, 1001)
+    struct.pack_into("<BBHHHIII", raw, 64, 1, 0, 0o777, 0, 0, 1, 0, 0)
+    at = 144
+    struct.pack_into("<BBHHHIII", raw, at, 2, 4, 0o600, 0, 0, 1, 1001, 3)
+    raw[at + 24 : at + 28] = b"file"
+    raw[at + 80 : at + 83] = bytes((0, 255, 42))
+    return raw
+
+
+class R03HostTests(unittest.TestCase):
+    def test_independent_decoder_checks_binary_data_and_owner_labels(self):
+        result = decode_snapshot(snapshot())
+        self.assertEqual(result["generation"], 7)
+        self.assertEqual(result["transaction_uid"], 1001)
+        file = result["entries"]["/file"]
+        self.assertEqual((file["owner"], file["mode"], file["bytes"]), (1001, 0o600, 3))
+        self.assertEqual(
+            file["sha256"], hashlib.sha256(bytes((0, 255, 42))).hexdigest()
+        )
+
+    def test_decoder_rejects_cycles_reserved_fields_and_truncation(self):
+        good = snapshot()
+        variants = [good[:-1], good + b"x"]
+        for offset, value in ((36, 1), (144 + 4, 1), (144 + 1, 49), (144 + 6, 1)):
+            bad = good.copy()
+            bad[offset] = value
+            variants.append(bad)
+        for raw in variants:
+            with self.subTest(raw=raw[:180]), self.assertRaises(ValueError):
+                decode_snapshot(raw)
+
+    def test_disk_decoder_distinguishes_blank_from_corrupt_and_checks_size(self):
+        with tempfile.TemporaryDirectory() as directory:
+            p = Path(directory) / "fixture.img"
+            p.write_bytes(bytes(DISK_BYTES))
+            self.assertIsNone(inspect(p)["active"])
+            with p.open("r+b") as stream:
+                stream.seek(64 * 512)
+                stream.write(b"invalid commit")
+            self.assertTrue(inspect(p)["contains_corruption"])
+            p.write_bytes(b"small")
+            with self.assertRaises(ValueError):
+                inspect(p)
+
+    def test_execution_contract_rejects_unknown_fields_duplicate_keys_and_fake_types(
+        self,
+    ):
+        manifest = {"mode": "r03", "commit": "a" * 40, "source_sha256": "b" * 64}
+        boot = {
+            "schema": 1,
+            "seq": 0,
+            "event": "boot",
+            "commit": "a" * 40,
+            "source_sha256": "b" * 64,
+            "mode": "r03",
+            "nonce": "c" * 32,
+        }
+        variants = [
+            dict(boot, authority="CONTROL"),
+            dict(boot, seq=False),
+            dict(boot, schema=True),
+            dict(boot, event="simulated_success"),
+        ]
+        for value in variants:
+            with self.assertRaises(ValueError):
+                verify(
+                    "PHI " + json.dumps(value), manifest, "c" * 32, "format", 33, False
+                )
+        with self.assertRaises(ValueError):
+            verify(
+                'PHI {"schema":1,"schema":1}', manifest, "c" * 32, "format", 33, False
+            )
+
+    def test_runner_rejects_physical_and_external_execution_targets(self):
+        for path in (Path("/dev/null"), Path("/dev/sda"), Path("/tmp/other.img")):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                disposable(path)
+
+
+if __name__ == "__main__":
+    unittest.main()

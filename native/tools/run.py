@@ -27,7 +27,7 @@ def verify_artifacts(build_dir: Path) -> dict:
         raise ValueError("invalid build manifest")
     if manifest.get("schema") != "phikernel.native.build.v1":
         raise ValueError("unsupported build manifest")
-    if manifest.get("mode") not in {"normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage"}:
+    if manifest.get("mode") not in {"normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery"}:
         raise ValueError("unsupported boot mode")
     files = manifest.get("source_files")
     if not isinstance(files, dict) or not files:

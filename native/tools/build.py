@@ -43,11 +43,26 @@ def compile_efi(target_dir: Path, source: str, commit: str, mode: str) -> bytes:
                PHI_BOOT_MODE=mode, CARGO_TARGET_DIR=str(target_dir),
                PHI_USER_PROGRAM=user["path"], PHI_ABI_RS=user["abi_path"])
     env["RUSTFLAGS"] = (f"--remap-path-prefix={REPO}=/src/phikernel "
-                        "-C no-redzone=yes -C link-arg=/timestamp:0 -C link-arg=/debug:none")
-    subprocess.run(["cargo", "+" + RUST, "build", "--locked", "--offline", "--release",
-                    "--target", TARGET, "--manifest-path", str(NATIVE / "Cargo.toml")],
+                        "--check-cfg=cfg(phikernel_r03) -C no-redzone=yes -C link-arg=/timestamp:0 -C link-arg=/debug:none")
+    manifest=NATIVE/"Cargo.toml"
+    arguments=[]
+    binary="phikernel-native"
+    if mode.startswith("r03"):
+        from r03_deps import prepare
+        from r03_userspace import build_services
+        config=prepare(NATIVE/"out/r03-dependencies")
+        services=build_services(target_dir/"services",config)
+        for role,record in services.items():
+            env["PHI3_"+role.upper()]=record["path"]
+            env["PHI3_"+role.upper()+"_MANIFEST"]=record["manifest"]
+        manifest=NATIVE/"r03/Cargo.toml"
+        arguments=["--config",str(config)]
+        binary="phikernel-native-r03"
+        env["RUSTFLAGS"] += " --cfg phikernel_r03 "+f"--remap-path-prefix={NATIVE/'out/r03-dependencies/vendor'}=/src/r03-dependencies"
+    subprocess.run(["cargo", "+" + RUST, *arguments,"build", "--locked", "--offline", "--release",
+                    "--target", TARGET, "--manifest-path", str(manifest)],
                    env=env, cwd=NATIVE, check=True)
-    return (target_dir / TARGET / "release/phikernel-native.efi").read_bytes()
+    return (target_dir / TARGET / "release"/(binary+".efi")).read_bytes()
 
 
 def build(out: Path, mode: str, reproducible: bool, require_clean: bool = False) -> dict:
@@ -76,7 +91,7 @@ def build(out: Path, mode: str, reproducible: bool, require_clean: bool = False)
         raise ValueError("source changed during build")
     (out / "BOOTX64.EFI").write_bytes(efi)
     (out / "phikernel.img").write_bytes(image)
-    write_sbom(out, RUST, TARGET, sha256(efi))
+    write_sbom(out, RUST, TARGET, sha256(efi),r03=mode.startswith("r03"))
     manifest = {
         "schema": "phikernel.native.build.v1", "repository": "MichaelWave369/PhiKernel",
         "commit": commit, "dirty": bool(status), "source_sha256": source, "source_files": files,
@@ -87,6 +102,15 @@ def build(out: Path, mode: str, reproducible: bool, require_clean: bool = False)
         "linux_in_image": False, "release_qualified": False,
         "userspace": {k: v for k, v in build_userspace(NATIVE, out / "user").items() if k not in {"path", "abi_path"}},
     }
+    if mode.startswith("r03"):
+        import shutil
+        services=json.loads((out/"target/services/services.json").read_text())
+        manifest["native_services"]={role:{k:v for k,v in data.items() if k not in {"path","manifest"}} for role,data in services.items()}
+        shutil.copytree(out/"target/services",out/"services",ignore=shutil.ignore_patterns("cargo"),dirs_exist_ok=True)
+        manifest["user_target"]="x86_64-unknown-none"
+        manifest["development_signing_root"]=True
+        manifest["r03_dependencies_sha256"]=sha256((NATIVE/"r03/dependencies.json").read_bytes())
+        shutil.copytree(NATIVE/"r03/notices",out/"licenses/r03",dirs_exist_ok=True)
     (out / "build.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest
 
@@ -94,7 +118,7 @@ def build(out: Path, mode: str, reproducible: bool, require_clean: bool = False)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=NATIVE / "out/normal")
-    parser.add_argument("--mode", choices=["normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage"], default="normal")
+    parser.add_argument("--mode", choices=["normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery"], default="normal")
     parser.add_argument("--check-reproducible", action="store_true")
     parser.add_argument("--require-clean", action="store_true")
     args = parser.parse_args()
