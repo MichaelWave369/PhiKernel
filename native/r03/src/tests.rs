@@ -344,3 +344,110 @@ fn kernel_rollback_has_separate_domain_and_counter_without_floor_reduction() {
     bad = seal(bad, b"PHI-KERN-RB-V4\0\0");
     assert!(boot::authorize_kernel_rollback(&bad, 2, 7, &[9; 16]).is_err());
 }
+
+#[test]
+fn network_checksums_cover_odd_lengths_and_fixed_independent_vector() {
+    use super::net;
+    assert_eq!(
+        net::checksum(&[0, 1, 0xf2, 3, 0xf4, 0xf5, 0xf6, 0xf7]),
+        0x220d
+    );
+    assert_eq!(net::checksum(&[1, 2, 3]), 0xfbfd);
+    let peer = [2, 0, 0, 0, 0, 1];
+    let mut frame = [0; net::FRAME];
+    let n = net::udp(&mut frame, &net::GUEST_MAC, &peer, b"odd payload", 7).unwrap();
+    frame[..6].copy_from_slice(&net::GUEST_MAC);
+    frame[6..12].copy_from_slice(&peer);
+    frame[26..30].copy_from_slice(&net::PEER.to_be_bytes());
+    frame[30..34].copy_from_slice(&net::GUEST.to_be_bytes());
+    frame[34..36].copy_from_slice(&net::PEER_PORT.to_be_bytes());
+    frame[36..38].copy_from_slice(&net::LOCAL_PORT.to_be_bytes());
+    assert_eq!(
+        net::read_udp(&frame[..n], &net::GUEST_MAC, &peer).unwrap(),
+        b"odd payload"
+    );
+    let mut bad = frame;
+    bad[42] ^= 1;
+    assert!(net::read_udp(&bad[..n], &net::GUEST_MAC, &peer).is_err());
+    for at in [14, 16, 20, 24, 30, 36, 38, 40] {
+        let mut bad = frame;
+        bad[at] ^= 1;
+        assert!(net::read_udp(&bad[..n], &net::GUEST_MAC, &peer).is_err());
+    }
+    for n in 0..42 {
+        assert!(net::read_udp(&frame[..n], &net::GUEST_MAC, &peer).is_err());
+    }
+}
+
+#[test]
+fn network_arp_cache_requires_the_expected_local_and_peer_tuple() {
+    use super::net;
+    let peer = [2, 0, 0, 0, 0, 1];
+    let mut frame = [0; net::FRAME];
+    let n = net::arp(&mut frame, &net::GUEST_MAC, Some(&peer), true);
+    frame[..6].copy_from_slice(&net::GUEST_MAC);
+    frame[6..12].copy_from_slice(&peer);
+    frame[22..28].copy_from_slice(&peer);
+    frame[28..32].copy_from_slice(&net::PEER.to_be_bytes());
+    frame[32..38].copy_from_slice(&net::GUEST_MAC);
+    frame[38..42].copy_from_slice(&net::GUEST.to_be_bytes());
+    assert_eq!(
+        net::read_arp(&frame[..n], &net::GUEST_MAC),
+        Ok((true, peer))
+    );
+    for at in [0, 6, 16, 18, 20, 22, 28, 32, 38] {
+        let mut bad = frame;
+        bad[at] ^= 1;
+        assert!(net::read_arp(&bad[..n], &net::GUEST_MAC).is_err());
+    }
+}
+
+#[test]
+fn network_socket_bounds_lifetime_ownership_reuse_and_cleanup_are_enforced() {
+    use super::{net, protocol as p};
+    let mut table = net::Table::new(u32::MAX);
+    let mut handles = [0; 8];
+    for h in &mut handles {
+        *h = table
+            .open(102, 1001, net::PEER as u64, net::PEER_PORT as u64, 3, 10, 5)
+            .unwrap();
+        assert!(*h < i64::MAX as u64);
+    }
+    assert_eq!(
+        table.open(102, 1001, net::PEER as u64, net::PEER_PORT as u64, 3, 10, 5),
+        Err(p::EXHAUSTED)
+    );
+    assert_eq!(table.check(103, handles[0], 5), Err(p::STALE));
+    assert_eq!(table.check(102, handles[0], 15), Err(p::TIMED_OUT));
+    table.slots[0].bytes[0] = 99;
+    table.close(102, handles[0]).unwrap();
+    let h = table
+        .open(
+            102,
+            1001,
+            net::LOOPBACK as u64,
+            net::PEER_PORT as u64,
+            3,
+            10,
+            5,
+        )
+        .unwrap();
+    assert_ne!(h, handles[0]);
+    assert_eq!(table.check(102, handles[0], 5), Err(p::STALE));
+    assert_eq!(table.cleanup(102), 8);
+    assert!(table
+        .slots
+        .iter()
+        .all(|s| !s.live && s.bytes.iter().all(|b| *b == 0)));
+    for (uid, address, port, rights, ttl) in [
+        (1002, net::PEER, net::PEER_PORT, 3, 10),
+        (1001, 0xcb007101, net::PEER_PORT, 3, 10),
+        (1001, net::PEER, 53, 3, 10),
+        (1001, net::PEER, net::PEER_PORT, 4, 10),
+        (1001, net::PEER, net::PEER_PORT, 3, 1001),
+    ] {
+        assert!(table
+            .open(102, uid, address as u64, port as u64, rights, ttl, 5)
+            .is_err());
+    }
+}

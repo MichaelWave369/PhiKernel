@@ -15,6 +15,11 @@ const INSTALLER_MANIFEST: &[u8] = include_bytes!(env!("PHI3_INSTALLER_MANIFEST")
 const STORAGE: &[u8] = include_bytes!(env!("PHI3_STORAGE"));
 const CLIENT: &[u8] = include_bytes!(env!("PHI3_CLIENT"));
 const PROBE: &[u8] = include_bytes!(env!("PHI3_PROBE"));
+const COMPUTE: &[u8] = include_bytes!(env!("PHI3_COMPUTE"));
+const HARDWARE_PROBE: &[u8] = include_bytes!(env!("PHI3_HARDWAREPROBE"));
+fn network() -> bool {
+    crate::MODE == "r03-network"
+}
 const MANIFESTS: [&[u8]; 6] = [
     include_bytes!(env!("PHI3_DRIVER_MANIFEST")),
     include_bytes!(env!("PHI3_STORAGE_MANIFEST")),
@@ -36,7 +41,7 @@ impl fmt::Display for Hex {
 enum Wait {
     None,
     Receive(u64),
-    Irq,
+    Irq(u64),
     Service(u64),
     Client,
     Installer,
@@ -136,7 +141,17 @@ impl Runtime {
             & 0x3fff_ffff;
         let setting = io::boot_setting(b"opt/phikernel/r03-case")
             .unwrap_or_else(|| fail("R03_CASE_REQUIRED"));
+        if network()
+            && !matches!(
+                setting.as_slice(),
+                b"network" | b"network-no-peer" | b"driver-fault" | b"dma-fault"
+            )
+        {
+            fail("NETWORK_CASE_UNKNOWN");
+        }
         let case = match setting.as_slice() {
+            b"network" if network() => 1,
+            b"network-no-peer" if network() => 2,
             b"format" => 1,
             b"restart" => 2,
             b"interrupt" => 3,
@@ -217,9 +232,9 @@ impl Runtime {
             1 => (STORAGE, MANIFESTS[1]),
             2 => (CLIENT, MANIFESTS[2]),
             3 => (PROBE, MANIFESTS[3]),
-            6 => (PROBE, MANIFESTS[5]),
+            6 => (HARDWARE_PROBE, MANIFESTS[5]),
             7 => (INSTALLER, INSTALLER_MANIFEST),
-            _ => (PROBE, MANIFESTS[4]),
+            _ => (COMPUTE, MANIFESTS[4]),
         }
     }
     fn admit(&mut self, role: usize) {
@@ -234,12 +249,21 @@ impl Runtime {
             6 => 1004,
             _ => 1003,
         };
-        let rights = match role {
-            0 => 15,
-            1 => signed::BLOCK | signed::FS_READ | signed::FS_WRITE,
-            2 => signed::FS_READ | signed::FS_WRITE | signed::UPDATE,
-            7 => signed::FS_READ | signed::FS_WRITE | signed::BOOT_INSTALL,
-            _ => signed::FS_READ,
+        let rights = if network() {
+            match role {
+                0 => signed::NETWORK | signed::MMIO | signed::DMA | signed::IRQ,
+                1 => signed::RAW_NETWORK | signed::NETWORK,
+                2 => signed::NETWORK,
+                _ => 0,
+            }
+        } else {
+            match role {
+                0 => 15,
+                1 => signed::BLOCK | signed::FS_READ | signed::FS_WRITE,
+                2 => signed::FS_READ | signed::FS_WRITE | signed::UPDATE,
+                7 => signed::FS_READ | signed::FS_WRITE | signed::BOOT_INSTALL,
+                _ => signed::FS_READ,
+            }
         };
         if manifest.kind
             != (if role == 0 {
@@ -252,7 +276,14 @@ impl Runtime {
         {
             fail("R03_BOOT_ROLE_MANIFEST");
         }
-        if role == 0 && manifest.identity != signed::driver_policy() {
+        if role == 0
+            && manifest.identity
+                != if network() {
+                    signed::network_driver_policy()
+                } else {
+                    signed::driver_policy()
+                }
+        {
             fail("R03_DRIVER_WARRANT");
         }
         if role == 7 && (!self.installer || super::boot_context::readonly()) {
@@ -400,6 +431,9 @@ impl Runtime {
                     fail("R03_WATCHDOG");
                 }
                 self.collect_dma_fault();
+                if network() {
+                    self.wake_services();
+                }
                 if let Some(i) = previous {
                     if self.scheduler.states[i] == State::Running {
                         self.scheduler.ready(i).unwrap();
@@ -418,7 +452,9 @@ impl Runtime {
                         self.device.generation, self.tasks[0].pid, self.scheduler.ticks
                     ),
                 );
-                if self.tasks[0].wait == Wait::Irq && self.scheduler.states[0] == State::Blocked {
+                if matches!(self.tasks[0].wait, Wait::Irq(_))
+                    && self.scheduler.states[0] == State::Blocked
+                {
                     self.irq_pending -= 1;
                     self.tasks[0].wait = Wait::None;
                     self.tasks[0].frame.set_ax(0);
@@ -495,6 +531,28 @@ impl Runtime {
     }
     fn wake_services(&mut self) {
         for i in 0..COUNT {
+            if let Wait::Irq(deadline) = self.tasks[i].wait {
+                if network()
+                    && deadline != 0
+                    && self.scheduler.ticks >= deadline
+                    && self.scheduler.states[i] == State::Blocked
+                {
+                    self.tasks[i].wait = Wait::None;
+                    self.tasks[i].frame.set_ax(p::TIMED_OUT as u64);
+                    self.scheduler.ready(i).unwrap();
+                    emit(
+                        "r03_syscall_denied",
+                        format_args!(",\"slot\":{},\"number\":5,\"result\":-110", i),
+                    );
+                    emit(
+                        "r03_wake",
+                        format_args!(
+                            ",\"slot\":{},\"kind\":\"IRQ_TIMEOUT\",\"tick\":{}",
+                            i, self.scheduler.ticks
+                        ),
+                    );
+                }
+            }
             if self.tasks[i].wait == Wait::Installer && self.installer_ready {
                 self.tasks[i].wait = Wait::None;
                 self.tasks[i].frame.set_ax(1);
@@ -605,11 +663,15 @@ impl Runtime {
                     result = p::BAD_HANDLE;
                 } else if i != 0 || !self.device.live {
                     result = p::PERMISSION;
+                } else if network() && b != 0 && b > self.scheduler.ticks.saturating_add(1000) {
+                    result = p::INVALID;
+                } else if network() && b != 0 && b <= self.scheduler.ticks {
+                    result = p::TIMED_OUT;
                 } else if self.irq_pending != 0 {
                     self.irq_pending -= 1;
                     result = 0;
                 } else {
-                    self.tasks[i].wait = Wait::Irq;
+                    self.tasks[i].wait = Wait::Irq(if network() { b } else { 0 });
                     self.scheduler.block(i).unwrap();
                     emit(
                         "r03_block",
@@ -727,6 +789,21 @@ impl Runtime {
                         fail("R03_NO_REAL_DEVICE_INTERRUPT");
                     }
                     self.driver_ready = true;
+                }
+                if network() && a == 0x402 && i == 0 {
+                    self.driver_ready = true;
+                }
+                if network() && a == 0x420 && i == 1 {
+                    self.fs_ready = true;
+                }
+                if network() && a == 0x425 && i == 1 && b == self.tasks[2].pid {
+                    if c == 0 {
+                        fail("NETWORK_NO_HANDLE_RECLAMATION");
+                    }
+                    self.fs_cleanup = true;
+                }
+                if network() && a == 0x430 && i == 2 {
+                    self.client_done = true;
                 }
                 if a == 0x320 && i == 1 {
                     self.fs_ready = true;
@@ -1053,12 +1130,21 @@ impl Runtime {
     fn device_forbidden(&self) -> u64 {
         super::device::forbidden_address()
     }
+    fn route_right(target: usize) -> u64 {
+        match (network(), target) {
+            (true, 0) => signed::RAW_NETWORK,
+            (true, _) => signed::NETWORK,
+            (false, 0) => signed::BLOCK,
+            (false, _) => signed::FS_READ,
+        }
+    }
     fn lookup(&self, i: usize, name: u64) -> i64 {
         if name == 0 {
             if i == 0 {
                 return self.tasks[i].device_cap as i64;
             }
-            if self.tasks[i].rights & signed::BLOCK == 0 {
+            let required = Self::route_right(0);
+            if self.tasks[i].rights & required == 0 {
                 return p::PERMISSION;
             }
             if !self.driver_ready {
@@ -1067,7 +1153,8 @@ impl Runtime {
             return self.route(i, 0) as i64;
         }
         if name == 1 {
-            if self.tasks[i].rights & signed::FS_READ == 0 {
+            let required = Self::route_right(1);
+            if self.tasks[i].rights & required == 0 {
                 return p::PERMISSION;
             }
             if !self.fs_ready {
@@ -1186,9 +1273,7 @@ impl Runtime {
         if target > 1 || token != self.route(i, target) {
             return p::BAD_HANDLE;
         }
-        if (target == 0 && self.tasks[i].rights & signed::BLOCK == 0)
-            || (target == 1 && self.tasks[i].rights & signed::FS_READ == 0)
-        {
+        if self.tasks[i].rights & Self::route_right(target) == 0 {
             return p::PERMISSION;
         }
         if !matches!(

@@ -26,6 +26,18 @@ path = "src/application2.rs"
 [[bin]]
 name = "phi3-installer"
 path = "src/installer.rs"
+[[bin]]
+name = "phi3-netdriver"
+path = "src/netdriver.rs"
+[[bin]]
+name = "phi3-netservice"
+path = "src/netservice.rs"
+[[bin]]
+name = "phi3-netclient"
+path = "src/netclient.rs"
+[[bin]]
+name = "phi3-netprobe"
+path = "src/netprobe.rs"
 [dependencies]
 sha2 = { version = "=0.10.9", default-features = false }
 phikernel-native-r03 = { path = ".." }

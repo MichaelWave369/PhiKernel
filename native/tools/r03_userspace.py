@@ -39,7 +39,7 @@ def sign_manifest(
     return bytes(value) + private.sign(b"PHI-IMAGE-V3\0\0\0\0" + value)
 
 
-def build_services(destination: Path, config: Path) -> dict:
+def build_services(destination: Path, config: Path, *, network: bool = False) -> dict:
     destination = destination.resolve()
     destination.mkdir(parents=True, exist_ok=True)
     repository = NATIVE.parent
@@ -99,10 +99,23 @@ def build_services(destination: Path, config: Path) -> dict:
         ("probe", 1, 16, 1002),
         ("compute", 1, 16, 1003),
         ("hardwareprobe", 1, 16, 1004),
-        ("installer",1,1072,0),
+        ("installer", 1, 1072, 0),
         ("application1", 1, 16, 1001),
         ("application2", 1, 16, 1001),
     ]
+    if network:
+        grants = {
+            "driver": 71,
+            "storage": 2112,
+            "client": 64,
+            "probe": 0,
+            "compute": 0,
+            "hardwareprobe": 0,
+        }
+        roles = [
+            (role, kind, grants.get(role, rights), uid)
+            for role, kind, rights, uid in roles
+        ]
     result = {}
     for role, kind, rights, uid in roles:
         binary = (
@@ -110,6 +123,16 @@ def build_services(destination: Path, config: Path) -> dict:
             / "cargo/x86_64-unknown-none/release"
             / ("phi3-probe" if role in ("compute", "hardwareprobe") else "phi3-" + role)
         )
+        if network and role in ("driver", "storage", "client", "probe"):
+            name = {
+                "driver": "netdriver",
+                "storage": "netservice",
+                "client": "netclient",
+                "probe": "netprobe",
+            }[role]
+            binary = (
+                destination / "cargo/x86_64-unknown-none/release" / ("phi3-" + name)
+            )
         image = binary.read_bytes()
         if not image.startswith(b"\x7fELF") or len(image) > 2 * 1024 * 1024:
             raise ValueError("invalid native user executable")
@@ -117,7 +140,7 @@ def build_services(destination: Path, config: Path) -> dict:
         path.write_bytes(image)
         identity = None
         if role == "driver":
-            identity = b"PHIDRV03" + struct.pack(
+            identity = (b"PHINET04" if network else b"PHIDRV03") + struct.pack(
                 "<HHHHQIHBB", 40, 65, 32, 4, 0x10000000, 131072, 3, 1, 0
             )
         elif role.startswith("application"):
@@ -151,7 +174,7 @@ def build_services(destination: Path, config: Path) -> dict:
                 "image_sha256": result["driver"]["image_sha256"],
                 "pci_bdf": 40,
                 "vendor": 6900,
-                "device_id": 4162,
+                "device_id": 4161 if network else 4162,
                 "mmio_pages": 4,
                 "dma_pages": 32,
                 "iova": 0x10000000,
@@ -160,7 +183,9 @@ def build_services(destination: Path, config: Path) -> dict:
                 "iommu_required": True,
                 "interrupt_remapping_required": True,
                 "restart_budget": 1,
-                "scope": "REFERENCE_PROFILE_ONLY",
+                "scope": "REFERENCE_NETWORK_PROFILE_ONLY"
+                if network
+                else "REFERENCE_PROFILE_ONLY",
                 "key_scope": "PUBLIC_DEVELOPMENT_TEST_ROOT",
             },
             indent=2,

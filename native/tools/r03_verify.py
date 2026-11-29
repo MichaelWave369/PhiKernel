@@ -81,7 +81,18 @@ def verify(
     timed_out: bool,
     *,
     boot_profile: str | None = None,
+    network_profile: bool = False,
 ) -> list[dict]:
+    require(
+        type(network_profile) is bool
+        and not (network_profile and boot_profile is not None),
+        "mixed or invalid native service profiles",
+    )
+    case_numbers = (
+        {"network": 1, "network-no-peer": 2, "driver-fault": 6, "dma-fault": 7}
+        if network_profile
+        else CASES
+    )
     profiles = {"normal", "installer", "install-cut", "recovery", "rollback"}
     require(
         boot_profile is None or boot_profile in profiles, "unknown boot-chain profile"
@@ -95,8 +106,10 @@ def verify(
             else ("r03-kernel-v1", "r03-kernel-v2")
         )
     )
+    if network_profile:
+        modes = ("r03-network",)
     require(
-        case in CASES and manifest["mode"] in modes,
+        case in case_numbers and manifest["mode"] in modes,
         "wrong reference case",
     )
     require(
@@ -201,13 +214,13 @@ def verify(
     device = one("r03_pci_device")
     require(
         (device["bdf"], device["vendor"], device["device_id"], device["mmio_pages"])
-        == (40, 6900, 4162, 4)
+        == (40, 6900, 4161 if network_profile else 4162, 4)
         and device["msix_table_private"] is True,
         "wrong isolated device",
     )
     services = one("r03_services_start")
     require(
-        services["case"] == CASES[case]
+        services["case"] == case_numbers[case]
         and services["processes"]
         == 6 + int(boot_profile in ("installer", "install-cut"))
         and all(
@@ -430,7 +443,7 @@ def verify(
     )
     end = one("r03_complete")
     require(
-        end["case"] == CASES[case]
+        end["case"] == case_numbers[case]
         and end["baseline_frames"] == end["final_frames"]
         and end["kernel_canary_preserved"] is True
         and end["hardware_qualified"] is False
@@ -452,7 +465,10 @@ def verify(
         "accounting or starvation bound mismatch",
     )
     require(
-        any(e["code"] == 0x330 and e["slot"] == 2 for e in reports)
+        any(
+            e["code"] == (0x430 if network_profile else 0x330) and e["slot"] == 2
+            for e in reports
+        )
         and any(
             e["code"] == 0x311
             and e["slot"] == 4
@@ -463,7 +479,12 @@ def verify(
         "unrelated process did not complete",
     )
     require(
-        any(e["code"] == 0x325 and e["a"] == 102 and e["b"] >= 1 for e in reports),
+        any(
+            e["code"] == (0x425 if network_profile else 0x325)
+            and e["a"] == 102
+            and e["b"] >= 1
+            for e in reports
+        ),
         "no real file handle reclamation",
     )
     if boot_profile is not None:

@@ -54,6 +54,7 @@ pub const IO_ERROR: i64 = -5;
 pub const NOT_FOUND: i64 = -2;
 pub const STALE: i64 = -116;
 pub const READ_ONLY: i64 = -30;
+pub const TIMED_OUT: i64 = -110;
 
 // Opaque service operations; identity is attached by the kernel, never taken
 // from caller-selected fields in this message.
@@ -77,6 +78,13 @@ pub const FS_LIST: u64 = 28;
 pub const FS_TRUNCATE: u64 = 29;
 pub const FS_MOUNTED: u64 = 30;
 pub const FS_CLOSE: u64 = 31;
+pub const NET_FRAME_TX: u64 = 40;
+pub const NET_FRAME_RX: u64 = 41;
+pub const NET_DEVICE_INFO: u64 = 42;
+pub const NET_OPEN: u64 = 48;
+pub const NET_SEND: u64 = 49;
+pub const NET_RECV: u64 = 50;
+pub const NET_CLOSE: u64 = 51;
 pub const PEER_EXIT: u64 = 256;
 
 #[repr(C)]

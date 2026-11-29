@@ -1,5 +1,24 @@
 # Native PhiKernel R0.3 bounded references
 
+The separately selected [CONNECTION candidate](../docs/native/CONNECTION_R03.md)
+adds an original isolated VirtIO network driver, ARP/static IPv4/UDP service and
+loopback program. Its four-case suite requires actual Ethernet captures, CPU/DMA
+driver-fault recovery, bounded peer timeout, permissions and complete cleanup.
+It supplements all 49 prior VM cases; exact published-head CI remains required.
+The one-device network profile does not compose writable storage and networking.
+
+```sh
+python native/tools/network_suite.py --out native/out/acceptance-network \
+  --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
+  --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+  --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+```
+
+This requires a clean committed checkout. The peer uses an anonymous socket,
+without an external network or host interface. Its generated test inputs remain
+distinct from raw guest transmissions. TCP/DNS/DHCP, graphics/input, general
+sockets, physical hardware and release qualification remain open.
+
 R0.3 adds original freestanding ELF services, a bounded native filesystem,
 ring-3 VirtIO block driver, DMA/interrupt remapping, actual fault/restart tests,
 signed application updates and disk-independent virtual-TPM rollback counters.
