@@ -2,6 +2,7 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 pub mod boot_contract;
+pub mod dma_domains;
 pub mod elf;
 pub mod fs;
 pub mod image_manifest;
