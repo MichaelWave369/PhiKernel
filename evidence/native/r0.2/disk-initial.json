@@ -1,0 +1,6 @@
+{
+  "schema": "phikernel.native.disk-snapshot.v1",
+  "bytes": 32768,
+  "sha256": "c35020473aed1b4642cd726cad727b63fff2824ad68cedd7ffb73c7cbd890479",
+  "nonzero_sectors": {}
+}

@@ -1,0 +1,132 @@
+{
+  "schema": "phikernel.native.r02-suite.v1",
+  "status": "PASS",
+  "commit": "632b0b65c740daff8d76f9654c53d069bfc5f9ee",
+  "source_sha256": "80bc648f16e85639fb509a0b8007eeed103b3655b9bc56694bc3362ae6d9d75e",
+  "dirty": false,
+  "vm_runs": {
+    "processes": {
+      "status": "PASS",
+      "returncode": 33,
+      "nonce": "40c5c8e3d6db1bd357451d26bee37b33",
+      "serial_sha256": "3f88cb863e10eea90d9721b874b9cfe425b1ac196e38f8115228c04ba30f0bc9"
+    },
+    "process-restart": {
+      "status": "PASS",
+      "returncode": 33,
+      "nonce": "c62fb347a937e82b1e52b2d97bdc5cff",
+      "serial_sha256": "a9921411daf193f87c11556969e2c0c44ec65bedf8af76d72e47b039057f260a"
+    },
+    "permissions": {
+      "status": "PASS",
+      "returncode": 33,
+      "nonce": "525422d58c67a34eb1eea14ec5075b5e",
+      "serial_sha256": "b3046d8e3b390e0b17c4b4d63a6389cfb00a6aad24448847f4abdcdfffe2f9f4"
+    },
+    "shared": {
+      "status": "PASS",
+      "returncode": 33,
+      "nonce": "d4668df4af3f9919d600b61a22268716",
+      "serial_sha256": "6e72c519a52ecaae0597c47d74cd42a974f7219931146b0b87b28f6652ca6433"
+    },
+    "storage-format": {
+      "status": "PASS",
+      "returncode": 33,
+      "nonce": "eafda3cda222ae276409f79119a1484a",
+      "serial_sha256": "ba962eeaa92eccea498b8648210209c59ab28562b8613c388013d36b77c6d73c"
+    },
+    "storage-append": {
+      "status": "PASS",
+      "returncode": 33,
+      "nonce": "96d3a015d5db68372cf22a6ab7264ca3",
+      "serial_sha256": "470a4ddcad7bf1f04b94d6f8644cb7bdc75231c0f1dec7e16520d08613ef600a"
+    },
+    "storage-prepare": {
+      "status": "PASS",
+      "returncode": 33,
+      "nonce": "25e6ff6f4e81929f61c5d0d8e4b0d2e2",
+      "serial_sha256": "710134fe7ba6fb6e7598ce8442ca620541902f05fb6013ea39296a97a886276a"
+    },
+    "storage-recover": {
+      "status": "PASS",
+      "returncode": 33,
+      "nonce": "f7d6b6712b806d18e603179bc61ce352",
+      "serial_sha256": "af1854a060b15fe06c4f4eaee843a483e30992ea7242c52f0150fc4f5e94f436"
+    },
+    "storage-corrupt": {
+      "status": "PASS",
+      "returncode": 35,
+      "nonce": "b53df0ff9fc1044ce241844f7a8c7baa",
+      "serial_sha256": "d9aa2d31d48703a0820bc35ac94a1195b532606cbfe1b3317a62c2df46f0fc72"
+    }
+  },
+  "builds": {
+    "r02": {
+      "commit": "632b0b65c740daff8d76f9654c53d069bfc5f9ee",
+      "source_sha256": "80bc648f16e85639fb509a0b8007eeed103b3655b9bc56694bc3362ae6d9d75e",
+      "efi_sha256": "523c87f2623f7a484aeb1ac4f21c96271153787e673d9193409b10a294157ac5",
+      "image_sha256": "3a5c7caaeef802ab42e7cc4e3c79d0ba31a29931f8df772199c5e7329341a0f1",
+      "reproducible_two_builds": true
+    },
+    "r02-permissions": {
+      "commit": "632b0b65c740daff8d76f9654c53d069bfc5f9ee",
+      "source_sha256": "80bc648f16e85639fb509a0b8007eeed103b3655b9bc56694bc3362ae6d9d75e",
+      "efi_sha256": "4dd26dc9fc73c8a014a5d2dde1c88109375564157a63eab68f166b524734a8a4",
+      "image_sha256": "cbc3651a011bb9c860b005f6418b9482f2b7c14f67095cfdf3239ff1357493d5",
+      "reproducible_two_builds": true
+    },
+    "r02-shared": {
+      "commit": "632b0b65c740daff8d76f9654c53d069bfc5f9ee",
+      "source_sha256": "80bc648f16e85639fb509a0b8007eeed103b3655b9bc56694bc3362ae6d9d75e",
+      "efi_sha256": "d10c8ab499487ee42fcb184a242fc4f6841458862301dbc08b6456fe86d9a297",
+      "image_sha256": "894c2a2ffab97bea4fc1cbe43a1c9896185dcf3b07f544d234093f3f0922e212",
+      "reproducible_two_builds": true
+    },
+    "r02-storage": {
+      "commit": "632b0b65c740daff8d76f9654c53d069bfc5f9ee",
+      "source_sha256": "80bc648f16e85639fb509a0b8007eeed103b3655b9bc56694bc3362ae6d9d75e",
+      "efi_sha256": "dbda4b0a04306b3e8b81b0c839011573c71fb00eb87df897e3f296a771329532",
+      "image_sha256": "fc3d0f868f6a8b74d7cfcc84687861891187dd41d87287fe6929604b5882b701",
+      "reproducible_two_builds": true
+    }
+  },
+  "disk_snapshots": {
+    "initial": "c35020473aed1b4642cd726cad727b63fff2824ad68cedd7ffb73c7cbd890479",
+    "format": "b09bc6d27d37fc9a701562c2d9410bc1d13474f43c24b8b5bfa2b6bcfc6cd35a",
+    "append": "f8fd5cb13889cc652faa08e74a18cc3c0bec3655832e4bfdf64ded30c18eae6a",
+    "prepare": "5bd00218a01c49d54a89b69db1f4862a2f1c6b9f713d43017ff958c2f913c9b6",
+    "recover": "5bd00218a01c49d54a89b69db1f4862a2f1c6b9f713d43017ff958c2f913c9b6",
+    "corrupt-input": "4b62374e82aed7b0358e1e10cc8e1e000abd49da1f66b53c3e2ec579162f6e6b",
+    "corrupt": "4b62374e82aed7b0358e1e10cc8e1e000abd49da1f66b53c3e2ec579162f6e6b"
+  },
+  "host_parser_rejections": [
+    "missing-evidence",
+    "stale-transcript",
+    "wrong-commit",
+    "wrong-source",
+    "false-ring3",
+    "wrong-process-root",
+    "wrong-CPU-fault",
+    "invalid-handle-admitted",
+    "false-ready-mask",
+    "wrong-scheduled-task",
+    "accounting-mismatch",
+    "resource-leak",
+    "false-fairness",
+    "hardware-claim",
+    "release-claim",
+    "unbounded-heap",
+    "shared-permission-expansion",
+    "integer-for-boolean",
+    "missing-fault-cleanup"
+  ],
+  "phase02": "EMULATION_VERIFIED_REFERENCE",
+  "phase03": "EMULATION_VERIFIED_REFERENCE",
+  "phase04": "EMULATION_VERIFIED_REFERENCE",
+  "phase05": "IN_PROGRESS",
+  "driver_isolated": false,
+  "signed_updates": false,
+  "hardware_qualified": false,
+  "release_qualified": false,
+  "authority": "NONE"
+}

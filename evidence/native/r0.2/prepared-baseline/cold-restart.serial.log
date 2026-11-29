@@ -1,0 +1,15 @@
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HBdsDxe: loading Boot0001 "UEFI Non-Block Boot Device" from PciRoot(0x0)/Pci(0x1,0x0)
+BdsDxe: starting Boot0001 "UEFI Non-Block Boot Device" from PciRoot(0x0)/Pci(0x1,0x0)
+PHI {"schema":1,"seq":0,"event":"boot","source_sha256":"80bc648f16e85639fb509a0b8007eeed103b3655b9bc56694bc3362ae6d9d75e","commit":"eb124350c5cd3f72dfbe70f5ee778166698cb39c","mode":"normal","nonce":"5b94c4e606760fd7c0968774009f655c"}
+PHI {"schema":1,"seq":1,"event":"memory_map","descriptors":110,"descriptor_size":48,"descriptor_version":1,"conventional_pages":20688,"attempt":0}
+PHI {"schema":1,"seq":2,"event":"exit_boot_services","attempt":0,"status":0}
+PHI {"schema":1,"seq":3,"event":"kernel_entry","firmware_services_available":false,"linux_present":false}
+PHI {"schema":1,"seq":4,"event":"cpu","long_mode":true,"nx":true,"apic":true}
+PHI {"schema":1,"seq":5,"event":"frame_probe","pages":16,"readback":true,"zero_on_release":true,"ownership_denied":true,"double_free_denied":true,"stale_handle_denied":true,"quota_denied":true,"exhaustion_contained":true,"process_isolation":false}
+PHI {"schema":1,"seq":6,"event":"page_fault","kind":"guard","address":1073745920,"error":0,"recovered":true}
+PHI {"schema":1,"seq":7,"event":"page_fault","kind":"write_protect","address":1073750016,"error":3,"recovered":true}
+PHI {"schema":1,"seq":8,"event":"page_fault","kind":"no_execute","address":1073754128,"error":17,"recovered":true}
+PHI {"schema":1,"seq":9,"event":"page_fault","kind":"guard","address":0,"error":0,"recovered":true}
+PHI {"schema":1,"seq":10,"event":"paging_probe","own_cr3":true,"distinct_translations":true,"image_w_xor_x":true,"guard_denied":true,"write_denied":true,"execute_denied":true,"null_denied":true,"cpl":0,"user_isolation":false}
+PHI {"schema":1,"seq":11,"event":"timer_probe","source":"xAPIC","ticks":8,"idt_owned":true,"preemptive_scheduler":false}
+PHI {"schema":1,"seq":12,"event":"ready","phase":"GENESIS","user_processes":false,"hardware_qualified":false,"release_qualified":false}
