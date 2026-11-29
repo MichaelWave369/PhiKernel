@@ -171,3 +171,20 @@ Host signed fixtures reject substitution, altered resource fields, altered
 rights, role, epoch and image. They do not demonstrate a second device executing.
 All 53 existing VM tests remain required; concurrent storage/NIC, the second
 IRQ handler and independent runtime driver lifecycles remain unqualified.
+
+### Fault observation race repair (during #54)
+
+Exact head `0d284ea1` passed the Python, host and signed-warrant tests,
+ordinary network and CPU-driver-fault VM cases, but its network DMA-negative
+case stopped with R03_IOMMU_UNACCOUNTED_FAULT before recording the denied
+read. The [failed artifact](https://github.com/MichaelWave369/PhiKernel/actions/runs/46322036212/artifacts/15333804925)
+contains the raw panic, QEMU translation failure and separately labeled
+zero-filled DMA-negative frame. The scan-before-status observation is racy:
+a new fault can arrive after the scan and before the pending-bit read.
+The repair samples status on both sides of the record scan and retries a
+pending/no-record observation for at most 1024 scans, without acknowledging
+any record. Overflow is fatal even with a visible record, and unresolved
+pending state remains fatal. The existing reset, revoke, drain and readmit
+sequence and exact fault identity checks are unchanged. Host tests reproduce
+the interleaving and verify overflow and unresolved pending rejection; they
+are not VM evidence. Actual CI must confirm the diagnosis and repair.

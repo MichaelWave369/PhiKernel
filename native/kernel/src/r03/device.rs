@@ -474,15 +474,17 @@ impl Iommu {
         // requester is still live permits another fault from the same DMA
         // operation to be recorded and misattributed to its replacement.
         let (offset, count) = self.fault_slots();
-        for i in 0..count {
-            if let Some(fault) = self.fault_at(offset + i * 16) {
-                return Some(fault);
-            }
+        // Status can become pending after the record scan. Rescan without
+        // acknowledgement rather than mistaking that transition for a lost
+        // record. Overflow and unresolved pending state still fail closed.
+        match dma_domains::poll_fault(
+            || unsafe { read32(self.base + 0x34) },
+            || (0..count).find_map(|i| self.fault_at(offset + i * 16)),
+        ) {
+            Ok(record) => record,
+            Err(dma_domains::FaultPollError::Overflow) => fail("R03_IOMMU_FAULT_OVERFLOW"),
+            Err(dma_domains::FaultPollError::Unaccounted) => fail("R03_IOMMU_UNACCOUNTED_FAULT"),
         }
-        if unsafe { read32(self.base + 0x34) } & 3 != 0 {
-            fail("R03_IOMMU_UNACCOUNTED_FAULT");
-        }
-        None
     }
     pub fn drain_retired_fault(&self, expected: (u16, u64, u8)) -> u64 {
         // Caller has already reset the retired device, disabled bus master

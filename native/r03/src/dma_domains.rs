@@ -152,3 +152,95 @@ mod tests {
         ledger.bind(REQUESTERS[1], 1, &frames(0x200000)).unwrap();
     }
 }
+
+/// Primary VT-d fault status bits. A record can arrive between a scan of
+/// fault-record registers and a status read; these are not an atomic snapshot.
+pub const PRIMARY_OVERFLOW: u32 = 1;
+pub const PRIMARY_PENDING: u32 = 2;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FaultPollError {
+    Overflow,
+    Unaccounted,
+}
+
+/// Observe without acknowledging any record. The caller supplies volatile
+/// hardware reads; a scan covers all CAP.NFR slots. Once pending has been
+/// observed, a missing record must not be interpreted as a clean device.
+/// A bounded retry accommodates a record published during an earlier scan.
+pub fn poll_fault<T>(
+    mut status: impl FnMut() -> u32,
+    mut scan: impl FnMut() -> Option<T>,
+) -> Result<Option<T>, FaultPollError> {
+    let mut pending_seen = false;
+    for _ in 0..1024 {
+        let before = status();
+        if before & PRIMARY_OVERFLOW != 0 {
+            return Err(FaultPollError::Overflow);
+        }
+        let record = scan();
+        let after = status();
+        if after & PRIMARY_OVERFLOW != 0 {
+            return Err(FaultPollError::Overflow);
+        }
+        if record.is_some() {
+            return Ok(record);
+        }
+        pending_seen |= (before | after) & PRIMARY_PENDING != 0;
+        if !pending_seen {
+            return Ok(None);
+        }
+        core::hint::spin_loop();
+    }
+    Err(FaultPollError::Unaccounted)
+}
+
+#[cfg(test)]
+mod fault_poll_tests {
+    use super::*;
+    use core::cell::Cell;
+
+    #[test]
+    fn fault_arriving_after_scan_is_observed_without_acknowledgement() {
+        let scans = Cell::new(0);
+        let result = poll_fault(
+            || if scans.get() == 0 { 0 } else { PRIMARY_PENDING },
+            || {
+                let n = scans.get();
+                scans.set(n + 1);
+                if n == 0 { None } else { Some((40u16, 0x1000u64, 5u8)) }
+            },
+        );
+        assert_eq!(result, Ok(Some((40, 0x1000, 5))));
+        assert_eq!(scans.get(), 2);
+    }
+
+    #[test]
+    fn clean_fault_poll_is_bounded_and_pending_without_record_is_fatal() {
+        assert_eq!(poll_fault(|| 0, || None::<u8>), Ok(None));
+        let scans = Cell::new(0);
+        assert_eq!(
+            poll_fault(|| PRIMARY_PENDING, || { scans.set(scans.get() + 1); None::<u8> }),
+            Err(FaultPollError::Unaccounted)
+        );
+        assert_eq!(scans.get(), 1024);
+        let reads = Cell::new(0);
+        assert_eq!(
+            poll_fault(|| { let n = reads.get(); reads.set(n + 1);
+                if n == 0 { PRIMARY_PENDING } else { 0 } }, || None::<u8>),
+            Err(FaultPollError::Unaccounted)
+        );
+    }
+
+    #[test]
+    fn overflow_is_fatal_even_when_a_valid_record_is_visible() {
+        assert_eq!(poll_fault(|| PRIMARY_OVERFLOW, || Some(5u8)), Err(FaultPollError::Overflow));
+        let reads = Cell::new(0);
+        assert_eq!(
+            poll_fault(|| { let n = reads.get(); reads.set(n + 1);
+                if n == 0 { PRIMARY_PENDING } else { PRIMARY_PENDING | PRIMARY_OVERFLOW } },
+                || Some(5u8)),
+            Err(FaultPollError::Overflow)
+        );
+    }
+}
