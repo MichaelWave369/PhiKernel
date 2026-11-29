@@ -17,3 +17,5 @@ runtime_demo/
 native/out/
 native/target/
 native/r03/target/
+
+native/boot-chain/target/

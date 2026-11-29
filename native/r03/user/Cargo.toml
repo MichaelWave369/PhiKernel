@@ -23,7 +23,11 @@ path = "src/application1.rs"
 [[bin]]
 name = "phi3-application2"
 path = "src/application2.rs"
+[[bin]]
+name = "phi3-installer"
+path = "src/installer.rs"
 [dependencies]
+sha2 = { version = "=0.10.9", default-features = false }
 phikernel-native-r03 = { path = ".." }
 [profile.release]
 panic = "abort"

@@ -10,6 +10,8 @@ use phikernel_native_r03::{fs::hash, image_manifest as signed, protocol as p};
 const COUNT: usize = 8;
 static mut UPDATE_IMAGE: [u8; 65536] = [0; 65536];
 const DRIVER: &[u8] = include_bytes!(env!("PHI3_DRIVER"));
+const INSTALLER: &[u8] = include_bytes!(env!("PHI3_INSTALLER"));
+const INSTALLER_MANIFEST: &[u8] = include_bytes!(env!("PHI3_INSTALLER_MANIFEST"));
 const STORAGE: &[u8] = include_bytes!(env!("PHI3_STORAGE"));
 const CLIENT: &[u8] = include_bytes!(env!("PHI3_CLIENT"));
 const PROBE: &[u8] = include_bytes!(env!("PHI3_PROBE"));
@@ -37,6 +39,7 @@ enum Wait {
     Irq,
     Service(u64),
     Client,
+    Installer,
 }
 #[derive(Clone, Copy)]
 struct Task {
@@ -119,6 +122,10 @@ pub struct Runtime {
     applications: u64,
     app_reports: u64,
     pending_exit: [u64; COUNT],
+    installer: bool,
+    install_cut: bool,
+    installer_ready: bool,
+    installer_done: bool,
 }
 impl Runtime {
     pub fn new(mut memory: Memory, device: Device, iommu: Iommu) -> Self {
@@ -150,6 +157,18 @@ impl Runtime {
         } else {
             None
         };
+        let install = if super::boot_context::present()
+            && !super::boot_context::readonly()
+            && matches!(crate::MODE, "r03-kernel-v1" | "r03-kernel-v2")
+        {
+            io::boot_setting(b"opt/phikernel/installer")
+        } else {
+            None
+        };
+        let installer = install
+            .as_ref()
+            .is_some_and(|s| matches!(s.as_slice(), b"stage" | b"cut"));
+        let install_cut = install.as_ref().is_some_and(|s| s.as_slice() == b"cut");
         let baseline = memory.allocated();
         let mut replies = [Reply::EMPTY; 32];
         for r in &mut replies {
@@ -170,7 +189,9 @@ impl Runtime {
             restarts: 0,
             driver_ready: false,
             fs_ready: false,
-            fs_readonly: crate::MODE == "r03-recovery" || matches!(case, 8 | 10 | 11 | 12 | 13),
+            fs_readonly: super::boot_context::readonly()
+                || crate::MODE == "r03-recovery"
+                || matches!(case, 8 | 10 | 11 | 12 | 13),
             fs_cleanup: false,
             client_done: false,
             probe_done: false,
@@ -184,6 +205,10 @@ impl Runtime {
             applications: 0,
             app_reports: 0,
             pending_exit: [0; COUNT],
+            installer,
+            install_cut,
+            installer_ready: false,
+            installer_done: !installer,
         }
     }
     fn image(role: usize) -> (&'static [u8], &'static [u8]) {
@@ -193,6 +218,7 @@ impl Runtime {
             2 => (CLIENT, MANIFESTS[2]),
             3 => (PROBE, MANIFESTS[3]),
             6 => (PROBE, MANIFESTS[5]),
+            7 => (INSTALLER, INSTALLER_MANIFEST),
             _ => (PROBE, MANIFESTS[4]),
         }
     }
@@ -202,7 +228,7 @@ impl Runtime {
             .unwrap_or_else(|_| fail("R03_BOOT_IMAGE_SIGNATURE"));
         let pid = 100 + role as u64 + if role == 0 { self.restarts * 1000 } else { 0 };
         let uid = match role {
-            0 | 1 => 0,
+            0 | 1 | 7 => 0,
             2 => 1001,
             3 => 1002,
             6 => 1004,
@@ -212,6 +238,7 @@ impl Runtime {
             0 => 15,
             1 => signed::BLOCK | signed::FS_READ | signed::FS_WRITE,
             2 => signed::FS_READ | signed::FS_WRITE | signed::UPDATE,
+            7 => signed::FS_READ | signed::FS_WRITE | signed::BOOT_INSTALL,
             _ => signed::FS_READ,
         };
         if manifest.kind
@@ -227,6 +254,9 @@ impl Runtime {
         }
         if role == 0 && manifest.identity != signed::driver_policy() {
             fail("R03_DRIVER_WARRANT");
+        }
+        if role == 7 && (!self.installer || super::boot_context::readonly()) {
+            fail("BOOT_INSTALLER_ADMISSION");
         }
         let space = self
             .memory
@@ -270,7 +300,10 @@ impl Runtime {
         for i in [0, 1, 2, 3, 4, 6] {
             self.admit(i);
         }
-        emit("r03_services_start",format_args!(",\"case\":{},\"processes\":6,\"kernel_handles_files\":false,\"kernel_drives_block_queue\":false,\"models_privileged\":false",self.case));
+        if self.installer {
+            self.admit(7);
+        }
+        emit("r03_services_start",format_args!(",\"case\":{},\"processes\":{},\"kernel_handles_files\":false,\"kernel_drives_block_queue\":false,\"models_privileged\":false",self.case,6+self.installer as usize));
     }
     fn returned(&self, i: usize) -> *const arch::Return {
         arch::return_to(
@@ -284,6 +317,7 @@ impl Runtime {
             && self.probe_done
             && self.compute_done
             && self.fs_cleanup
+            && self.installer_done
             && (2..COUNT).all(|i| {
                 matches!(
                     self.scheduler.states[i],
@@ -461,6 +495,11 @@ impl Runtime {
     }
     fn wake_services(&mut self) {
         for i in 0..COUNT {
+            if self.tasks[i].wait == Wait::Installer && self.installer_ready {
+                self.tasks[i].wait = Wait::None;
+                self.tasks[i].frame.set_ax(1);
+                self.scheduler.ready(i).unwrap();
+            }
             if self.tasks[i].wait == Wait::Client && self.client_done {
                 self.tasks[i].wait = Wait::None;
                 self.tasks[i].frame.set_ax(1);
@@ -617,6 +656,11 @@ impl Runtime {
             }
             p::SEND => result = self.send(i, a, b, c),
             p::INFO => {
+                if a == 23 && self.installer && !self.installer_ready {
+                    self.tasks[i].wait = Wait::Installer;
+                    self.scheduler.block(i).unwrap();
+                    return false;
+                }
                 if a == 15 && !self.client_done {
                     self.tasks[i].wait = Wait::Client;
                     self.scheduler.block(i).unwrap();
@@ -624,6 +668,11 @@ impl Runtime {
                 }
                 result = match a {
                     15 => self.client_done as i64,
+                    19 => super::boot_context::present() as i64,
+                    20 => super::boot_context::epoch() as i64,
+                    21 => self.installer_ready as i64,
+                    22 => self.installer as i64,
+                    23 => self.installer_ready as i64,
                     16 => self.app_reports as i64,
                     17 => {
                         let mut ticket = [0; 192];
@@ -709,6 +758,17 @@ impl Runtime {
                     }
                     self.app_reports += 1;
                 }
+                if i == 7 && a == 0x360 {
+                    self.installer_ready = true;
+                }
+                if i == 7 && a == 0x363 {
+                    self.installer_done = true;
+                }
+                if i == 7 && a == 0x362 && b == 2 && self.install_cut {
+                    emit("kernel_install_cut",format_args!(",\"committed_parts\":2,\"manifest_published\":false,\"authority_restored\":false"));
+                    arch::stop_timer();
+                    io::exit(0x10);
+                }
                 self.wake_services();
                 if a == 0xfee || a == 0xfff || a == 0xf01 {
                     fail("R03_USER_ASSERTION");
@@ -718,6 +778,7 @@ impl Runtime {
             p::VERIFY_IMAGE | p::AUTHORIZE_UPDATE => {
                 result = self.image_operation(i, a, b, f.ax() == p::AUTHORIZE_UPDATE)
             }
+            p::BOOT_SOURCE => result = self.boot_source(i, a, b),
             p::READ_TICKS => result = self.scheduler.ticks as i64,
             _ => result = p::UNSUPPORTED,
         }
@@ -735,7 +796,74 @@ impl Runtime {
         self.tasks[i].frame.set_ax(result as u64);
         true
     }
+    fn boot_source(&mut self, i: usize, address: u64, length: u64) -> i64 {
+        if self.tasks[i].rights & signed::BOOT_INSTALL == 0
+            || i != 7
+            || !self.installer
+            || super::boot_context::readonly()
+        {
+            return p::PERMISSION;
+        }
+        if length != core::mem::size_of::<p::BootSourceRequest>() as u64 {
+            return p::INVALID;
+        }
+        let mut request = p::BootSourceRequest {
+            file: 0,
+            offset: 0,
+            buffer: 0,
+            length: 0,
+        };
+        let raw = unsafe {
+            core::slice::from_raw_parts_mut(
+                &mut request as *mut _ as *mut u8,
+                core::mem::size_of_val(&request),
+            )
+        };
+        if self
+            .memory
+            .copy_from(&self.tasks[i].space, address, raw)
+            .is_err()
+        {
+            return p::POINTER;
+        }
+        if request.length > 4096
+            || request.offset > phikernel_native_r03::boot_contract::MAX_KERNEL_IMAGE as u64
+        {
+            return p::INVALID;
+        }
+        let name: &[u8] = match request.file {
+            0 => b"opt/phikernel/kernel-candidate",
+            1 => b"opt/phikernel/kernel-manifest",
+            _ => return p::INVALID,
+        };
+        let maximum = if request.file == 0 {
+            phikernel_native_r03::boot_contract::MAX_KERNEL_IMAGE
+        } else {
+            192
+        };
+        let mut bytes = [0; 4096];
+        let Some((total, n)) = io::boot_file_range(
+            name,
+            request.offset as usize,
+            &mut bytes[..request.length as usize],
+            maximum,
+        ) else {
+            return p::INVALID;
+        };
+        if request.length == 0 {
+            if request.buffer != 0 || request.offset != 0 {
+                return p::INVALID;
+            }
+            return total as i64;
+        }
+        self.memory
+            .copy_to(&self.tasks[i].space, request.buffer, &bytes[..n])
+            .map_or(p::POINTER, |_| n as i64)
+    }
     fn image_operation(&mut self, i: usize, address: u64, length: u64, activate: bool) -> i64 {
+        if activate && super::boot_context::readonly() {
+            return p::PERMISSION;
+        }
         if activate && self.tasks[i].rights & signed::UPDATE == 0 {
             return p::PERMISSION;
         }

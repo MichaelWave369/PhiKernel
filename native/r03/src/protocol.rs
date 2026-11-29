@@ -24,6 +24,15 @@ pub const REPORT: u64 = 8;
 pub const VERIFY_IMAGE: u64 = 9;
 pub const AUTHORIZE_UPDATE: u64 = 10;
 pub const READ_TICKS: u64 = 11;
+pub const BOOT_SOURCE: u64 = 12;
+#[repr(C)]
+#[derive(Clone, Copy)]
+pub struct BootSourceRequest {
+    pub file: u64,
+    pub offset: u64,
+    pub buffer: u64,
+    pub length: u64,
+}
 #[repr(C)]
 #[derive(Clone, Copy)]
 pub struct ImageRequest {

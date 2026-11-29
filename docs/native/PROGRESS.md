@@ -4,9 +4,13 @@ Master [#34](https://github.com/MichaelWave369/PhiKernel/issues/34), original
 initiative [#33](https://github.com/MichaelWave369/PhiKernel/issues/33). The
 nine-phase mission and R0.1/R0.2 evidence remain intact. Implementation #44,
 evidence #45 and PhiOS #457 were operator-merged before R0.3; their associated
-workflows and current mains were revalidated before modification. R0.3 remains
-a draft candidate until exact published-head verification. No merge authority
-is inferred from successful execution.
+workflows and current mains were revalidated before modification. The operator
+subsequently merged R0.3 implementation #46, evidence #47 and PhiOS #458. All
+associated exact-head workflows and both current mains passed. Evidence #47
+targeted the implementation branch after #46 had merged, so the continuation
+carries its identical archive forward. The authenticated-kernel extension is
+a new draft candidate; its exact published-head CI remains a promotion gate.
+Successful execution never implies merge authority.
 
 | Phase | Implemented and observed scope | Remaining gate |
 | --- | --- | --- |
@@ -14,24 +18,26 @@ is inferred from successful execution.
 | 02 MATTER — #35 | Owned GDT/TSS, eight stack guards, bounded allocation/reclamation, independent ring-3 roots and actual CPU memory/I/O denials | Bounded single-vCPU references; arbitrary hardware and resource scales unqualified |
 | 03 TIME — #36 | Real preemption, GPR/legacy FP preservation, lifecycle/IPC waits, tick accounting and bounded runnable starvation | SMP, calibrated wall time and kernel preemption unqualified |
 | 04 BOUNDARIES — #37 | Original ABI, owner/generation/expiry handles, IPC/shared mappings; R0.3 adds checked service IPC and original static ELF programs | General process API, dynamic linking/POSIX and untrusted arbitrary program qualification |
-| 05 CONTINUITY — #38 | Bounded general file/directory API, persistent metadata/modes, isolated service, atomic snapshots, cut recovery/corruption containment; signed user-application updates, disk-independent TPM floor, one-use read-only rollback and separate recovery image | Exact-head thirteen-case R0.3 suite; full kernel/firmware authenticated replacement, production keys, encryption and general recovery utilities remain absent |
-| 06 SENSES — #39 | Signed one-device warrant, scoped MMIO, delegated MSI-X, owned DMA and VT-d/interrupt remapping; real user-driver CPU/DMA faults, revocation/restart and unrelated process completion | Exact-head R0.3 verification on second QEMU version; PCIe bridges, arbitrary/multiple devices, IOMMU-free isolation and physical hardware remain unqualified |
+| 05 CONTINUITY — #38 | General bounded file/directory API, persistent metadata/modes, isolated service, atomic snapshots and cut/corruption containment; application updates/rollback verified in merged R0.3. The extension adds a signed loader, native ring-3 kernel installer, epoch-1-to-2 activation, read-only one-use kernel rollback and independent recovery volume | New twenty-two-case exact-head CI; repeated general update cycles, firmware replacement, production key custody, encryption and general recovery utilities remain unqualified |
+| 06 SENSES — #39 | Signed one-device warrant, scoped MMIO, delegated MSI-X, owned DMA and VT-d/interrupt remapping; actual user-driver CPU/DMA faults, revocation/restart and unrelated process completion verified on QEMU 8.2.2 and 10.0.13 | Preserve exact-head regression coverage; PCIe bridges, arbitrary/multiple devices, IOMMU-free isolation and physical hardware remain unqualified |
 | 07 CONNECTION — #40 | No native network, framebuffer, virtual-input or audio service yet | Verify R0.3 prerequisite gates, then extend device domains and add actual frame transport before claiming a network stack |
 | 08 INTEROPERABILITY — #41 | R0.3 original bounded static ELF loader and signed application execution; reviewed portable continuity boundaries | No WASM, POSIX, hosted runtime/database/model port or generic application compatibility |
 | 09 SOVEREIGNTY — #42 | Linux fallback and optional observation tracks preserved; model inference remains outside privileged execution | Native graphics/input/network/application environment and independent hardware/release qualification |
 
 [Architecture R0.3](ARCHITECTURE_R03.md) records exact bounds and authority
-semantics. [Portable continuity review](PORTABLE_CONTINUITY_R03.md) pins inspected
+semantics. The [authenticated kernel extension](AUTHENTICATED_KERNEL_R03.md)
+adds a separate twenty-two-VM contract without reinterpreting the v3 application
+receipt. [Portable continuity review](PORTABLE_CONTINUITY_R03.md) pins inspected
 PhiMemory9, Memoria, PhiGenesis and Anchor/Capsule contracts without importing
 unqualified runtimes. The preservation registry keeps archived-driver operational
 status separate from original native driver evidence.
 
 ## Verification ledger
 
-The original 430 Python regressions, ten core Rust tests, five R0.3 Rust policy/
-parser tests and sixteen host contract tests are required. Host fixtures are not
+The original 430 Python regressions, ten core Rust tests, nine R0.3 Rust policy/
+parser tests and nineteen host contract tests are required. Host fixtures are not
 VM evidence. All fourteen R0.1/R0.2 real VM cases remain mandatory, supplemented
-by thirteen R0.3 executions. Raw logs, exact image/source/firmware/tool identities,
+by thirteen R0.3 executions and twenty-two kernel-continuity boots. Raw logs, exact image/source/firmware/tool identities,
 reproducible builds, CPU #PF/#GP and IOMMU negatives, persistent disk snapshots,
 independent decoding, TPM counter readbacks and per-process/baseline reclamation
 are the acceptance evidence. Local development captures are not published-head

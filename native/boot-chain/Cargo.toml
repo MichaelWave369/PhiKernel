@@ -1,0 +1,20 @@
+[package]
+name = "phikernel-continuity-loader"
+version = "0.1.0"
+edition = "2021"
+publish = false
+[[bin]]
+name = "phikernel-continuity-loader"
+path = "src/main.rs"
+test = false
+bench = false
+[dependencies]
+phikernel-native = { path = ".." }
+phikernel-native-r03 = { path = "../r03" }
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "debuginfo"
+[workspace]

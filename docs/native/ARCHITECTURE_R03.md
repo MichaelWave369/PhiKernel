@@ -108,10 +108,15 @@ boots are rejected. File metadata and restored identity are never credentials.
 
 The selected research root is the **public RFC 8032 development test key**. It
 does not establish production key custody. The TPM is swtpm, with a trusted host
-and unchanged trusted kernel boot image. Full kernel/firmware authenticated
+and unchanged trusted kernel boot image. Within this application profile, kernel/firmware authenticated
 replacement, Secure Boot, measured-boot attestation, resistance to replacing
 the virtual TPM/host, and release qualification are absent. Do not generalize
 the application-channel floor into whole-system rollback protection.
+
+The additive [authenticated kernel profile](AUTHENTICATED_KERNEL_R03.md) has its
+own loader, kernel/recovery channels, NV namespace, copied context, ring-3
+installer and twenty-two-case contract. Its bounded kernel update evidence does
+not expand this v3 application observation or qualify firmware replacement.
 
 ## Independent recovery and evidence
 

@@ -73,16 +73,45 @@ def require(condition: bool, reason: str) -> None:
 
 
 def verify(
-    raw: str, manifest: dict, nonce: str, case: str, returncode: int, timed_out: bool
+    raw: str,
+    manifest: dict,
+    nonce: str,
+    case: str,
+    returncode: int,
+    timed_out: bool,
+    *,
+    boot_profile: str | None = None,
 ) -> list[dict]:
+    profiles = {"normal", "installer", "install-cut", "recovery", "rollback"}
     require(
-        case in CASES and manifest["mode"] in ("r03", "r03-recovery"),
+        boot_profile is None or boot_profile in profiles, "unknown boot-chain profile"
+    )
+    modes = (
+        ("r03", "r03-recovery")
+        if boot_profile is None
+        else (
+            ("r03-boot-recovery",)
+            if boot_profile == "recovery"
+            else ("r03-kernel-v1", "r03-kernel-v2")
+        )
+    )
+    require(
+        case in CASES and manifest["mode"] in modes,
         "wrong reference case",
     )
     require(
         not timed_out and len(raw) <= 16 * 1024 * 1024,
         "timeout or unbounded transcript",
     )
+    descriptions = dict(FIELDS)
+    if boot_profile is not None:
+        descriptions["boot_context"] = (
+            "epoch:i floor:i readonly:b purpose:i copied_before_handoff:b"
+        )
+    if boot_profile == "install-cut":
+        descriptions["kernel_install_cut"] = (
+            "committed_parts:i manifest_published:b authority_restored:b"
+        )
     events = []
     for line in raw.splitlines():
         if not line.startswith("PHI "):
@@ -90,8 +119,8 @@ def verify(
         event = strict_json(line[4:])
         require(type(event) is dict, "invalid event object")
         name = event.get("event")
-        require(type(name) is str and name in FIELDS, "unknown native event")
-        description = FIELDS[name]
+        require(type(name) is str and name in descriptions, "unknown native event")
+        description = descriptions[name]
         if name == "r03_image_reject" and event.get("reason") == "ROLLBACK_FLOOR":
             description += " epoch:i floor:i"
         fields = dict(item.split(":") for item in description.split())
@@ -179,7 +208,8 @@ def verify(
     services = one("r03_services_start")
     require(
         services["case"] == CASES[case]
-        and services["processes"] == 6
+        and services["processes"]
+        == 6 + int(boot_profile in ("installer", "install-cut"))
         and all(
             services[k] is False
             for k in (
@@ -207,6 +237,8 @@ def verify(
         4: "compute",
         6: "hardwareprobe",
     }
+    if boot_profile in ("installer", "install-cut"):
+        roles[7] = "installer"
     for event in events:
         name = event["event"]
         if name in ("r03_process_admit", "r03_image_activate"):
@@ -353,6 +385,21 @@ def verify(
                     "driver memory freed before DMA revocation",
                 )
             live.remove(slot)
+    if boot_profile == "install-cut":
+        cut = one("kernel_install_cut")
+        require(
+            returncode == 33
+            and events[-1] is cut
+            and cut["committed_parts"] == 2
+            and cut["manifest_published"] is False
+            and cut["authority_restored"] is False
+            and "r03_complete" not in by_name
+            and [e["a"] for e in reports if e["slot"] == 7 and e["code"] == 0x362]
+            == [1, 2]
+            and not any(e["slot"] == 7 and e["code"] == 0x363 for e in reports),
+            "not an interrupted kernel-image staging operation",
+        )
+        return events
     if case == "interrupt":
         end = events[-1]
         require(
@@ -419,6 +466,25 @@ def verify(
         any(e["code"] == 0x325 and e["a"] == 102 and e["b"] >= 1 for e in reports),
         "no real file handle reclamation",
     )
+    if boot_profile is not None:
+        require(
+            any(
+                e["slot"] == 3 and e["number"] == 12 and e["result"] == -13
+                for e in by_name.get("r03_syscall_denied", [])
+            ),
+            "ordinary process obtained kernel-install source authority",
+        )
+        if boot_profile == "installer":
+            require(
+                any(e["slot"] == 3 and e["code"] == 0x314 for e in reports)
+                and len([e for e in reports if e["slot"] == 7 and e["code"] == 0x363])
+                == 1
+                and any(
+                    e["slot"] == 7 and e["number"] == 12 and e["result"] == -14
+                    for e in by_name.get("r03_syscall_denied", [])
+                ),
+                "installer completion, private directory denial or pointer denial absent",
+            )
     require(
         any(
             e["slot"] == 3 and e["number"] == 10 and e["result"] == -13

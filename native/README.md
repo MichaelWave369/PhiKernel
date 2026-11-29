@@ -1,4 +1,4 @@
-# Native PhiKernel R0.3 reference candidate
+# Native PhiKernel R0.3 bounded references
 
 R0.3 adds original freestanding ELF services, a bounded native filesystem,
 ring-3 VirtIO block driver, DMA/interrupt remapping, actual fault/restart tests,
@@ -6,8 +6,11 @@ signed application updates and disk-independent virtual-TPM rollback counters.
 A separate read-only recovery boot preserves data without restoring grants.
 [Architecture](../docs/native/ARCHITECTURE_R03.md) and the
 [nine-phase matrix](../docs/native/PROGRESS.md) state the exact tested scope.
-The public development signing key is not a production root. Full kernel
-replacement, physical hardware and general-purpose/release support remain absent.
+The public development signing key is not a production root. The separately
+selected [kernel-continuity extension](../docs/native/AUTHENTICATED_KERNEL_R03.md)
+adds a signed loader, native installer and independent recovery volume. Its
+bounded epoch-1-to-2 transition does not qualify firmware replacement, arbitrary
+update cycles, physical hardware or general-purpose/release support.
 
 The additive suite builds both profiles twice and runs thirteen real VMs. Keep
 all fourteen earlier VM cases and the Python constitutional regressions:
@@ -20,6 +23,26 @@ python native/tools/r03_suite.py --out native/out/acceptance-r03 --require-clean
 python native/tools/r03_observation.py --suite native/out/acceptance-r03 \
   --output native/out/acceptance-r03/observation-v3.json
 ```
+
+The additive kernel-continuity suite builds three kernels and the loader twice,
+then runs twenty-two actual VMs, preserving per-run full compressed disks. It
+also proves a fresh installer can restage a partially committed update. Keep
+all fourteen plus thirteen earlier cases:
+
+```sh
+python native/tools/boot_suite.py --out native/out/acceptance-boot \
+  --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
+  --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+  --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd --swtpm /usr/bin/swtpm
+```
+
+This requires a clean committed checkout. The normal FAT volume contains the
+loader, signed bootstrap and independently signed recovery; the recovery FAT
+contains only the loader and recovery image/manifest. Kernel candidates are
+streamed to a currently authorized ring-3 installer through checked bounded
+read-only input. All normal persistent writes still occur through native IPC
+and the isolated VirtIO driver. The v3 application observation retains its
+original closed scope and does not claim this kernel-update capability.
 
 Rust 1.91.1 needs both `x86_64-unknown-uefi` and `x86_64-unknown-none`; the host
 signing harness uses cryptography 50.0.0. Checksum-pinned original crate archives

@@ -16,6 +16,22 @@ pub extern "C" fn _start(role: u64) -> ! {
         u::expect(u::lookup(0) == Err(p::PERMISSION), 3);
         u::expect(u::call(p::AUTHORIZE_UPDATE, 0, 0, 0) == p::PERMISSION, 5);
         u::call(p::INFO, 15, 0, 0);
+        u::expect(u::call(p::BOOT_SOURCE, u64::MAX, 32, 0) == p::PERMISSION, 6);
+        if u::info(22) == 1 {
+            u::call(p::INFO, 23, 0, 0);
+            let cap = u::lookup(1).unwrap_or_else(|_| u::exit(2));
+            let mut denied = p::Message::EMPTY;
+            denied.id = 0x391;
+            denied.operation = p::FS_OPEN;
+            denied.argument[0] = 1;
+            denied.argument[1] = 100000;
+            let name = b"/boot/a/p00";
+            denied.length = name.len() as u64;
+            denied.bytes[..name.len()].copy_from_slice(name);
+            let answer = u::rpc(cap, &denied).unwrap_or_else(|_| u::exit(2));
+            u::expect(answer.argument[0] as i64 == p::PERMISSION, 7);
+            u::report(0x314, 0, 0);
+        }
         let cap = u::lookup(1).unwrap_or_else(|_| u::exit(2));
         let mut m = p::Message::EMPTY;
         m.id = 0x390;

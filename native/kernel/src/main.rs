@@ -72,7 +72,7 @@ pub extern "efiapi" fn efi_main(image: uefi::Handle, table: *mut uefi::SystemTab
     let (get_map, exit_boot) =
         unsafe { ((*services).get_memory_map, (*services).exit_boot_services) };
     #[cfg(phikernel_r03)]
-    if MODE.starts_with("r03") { r03::platform::capture(table); }
+    if MODE.starts_with("r03") { r03::platform::capture(table);r03::boot_context::capture(image,services); }
     let mut map_size = 0;
     let mut stride = 0;
     let mut version = 0;

@@ -1,5 +1,6 @@
 //! Reference TPM 2.0 TIS transport and non-orderly monotonic NV counters.
 //! This is a virtual-TPM trust boundary, not physical TPM qualification.
+#[cfg(not(phikernel_boot_loader))]
 use super::memory::Memory;
 use crate::{emit, fail};
 const FLOOR: u32 = 0x0180_0369;
@@ -10,6 +11,8 @@ pub struct Tpm {
     base: u64,
     pub floor: u64,
     pub usage: u64,
+    floor_index: u32,
+    usage_index: u32,
 }
 struct Command {
     bytes: [u8; 256],
@@ -200,12 +203,18 @@ impl Tpm {
             _ => fail("R03_TPM_COUNTER_READ"),
         }
     }
+    #[cfg(not(phikernel_boot_loader))]
     pub fn new(memory: &mut Memory, provision: bool) -> Self {
-        let base = memory.mmio(0xfed4_0000);
+        Self::mapped(memory.mmio(0xfed4_0000), provision, FLOOR, USAGE)
+    }
+    /// Trusted callers must supply an already mapped TIS register page.
+    pub fn mapped(base: u64, provision: bool, floor_index: u32, usage_index: u32) -> Self {
         let mut t = Self {
             base,
             floor: 0,
             usage: 0,
+            floor_index,
+            usage_index,
         };
         let id = t.read32(0xf00);
         if id == 0 || id == u32::MAX {
@@ -220,8 +229,8 @@ impl Tpm {
             Ok(_) | Err(0x100) => {}
             _ => fail("R03_TPM_STARTUP"),
         }
-        t.floor = t.counter(FLOOR, provision);
-        t.usage = t.counter(USAGE, provision);
+        t.floor = t.counter(floor_index, provision);
+        t.usage = t.counter(usage_index, provision);
         emit("r03_tpm_state",format_args!(",\"floor\":{},\"rollback_usage\":{},\"nv_orderly\":false,\"disk_independent\":true,\"physical_tpm_qualified\":false",t.floor,t.usage));
         t
     }
@@ -229,8 +238,8 @@ impl Tpm {
         if self.floor.checked_add(1) != Some(next) {
             return Err(());
         }
-        self.increment(FLOOR).map_err(|_| ())?;
-        let read = self.read_counter(FLOOR).map_err(|_| ())?;
+        self.increment(self.floor_index).map_err(|_| ())?;
+        let read = self.read_counter(self.floor_index).map_err(|_| ())?;
         if read != next {
             return Err(());
         }
@@ -243,8 +252,8 @@ impl Tpm {
     }
     pub fn consume(&mut self) -> Result<(), ()> {
         let next = self.usage.checked_add(1).ok_or(())?;
-        self.increment(USAGE).map_err(|_| ())?;
-        let read = self.read_counter(USAGE).map_err(|_| ())?;
+        self.increment(self.usage_index).map_err(|_| ())?;
+        let read = self.read_counter(self.usage_index).map_err(|_| ())?;
         if read != next {
             return Err(());
         }

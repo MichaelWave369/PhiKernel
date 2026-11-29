@@ -1,0 +1,28 @@
+{
+  "schema": "phikernel.native.boot-install-contract.v1",
+  "profile": "EXPLICIT_VERIFIED_BOOT_INSTALLER",
+  "syscall": 12,
+  "name": "BOOT_SOURCE",
+  "request": {"bytes": 32, "fields": ["file:u64", "offset:u64", "buffer:u64", "length:u64"]},
+  "files": {"0": "UNTRUSTED_KERNEL_CANDIDATE", "1": "SIGNED_KERNEL_MANIFEST"},
+  "maximum_copy": 4096,
+  "maximum_kernel_image": 327680,
+  "manifest_bytes": 192,
+  "query": "length=0, offset=0, buffer=0 returns file length",
+  "authorization": {
+    "current_signed_role": 7,
+    "uid": 0,
+    "rights": 1072,
+    "boot_install_right": 1024,
+    "explicit_selector_required": true,
+    "copied_verified_boot_context_required": true,
+    "readonly_context_denies_admission": true,
+    "application_update_512_is_sufficient": false,
+    "restored_files_create_authority": false
+  },
+  "errors": {"unauthorized": -13, "invalid_pointer": -14, "invalid_file_or_bounds": -22},
+  "original_syscall_contract_reinterpreted": false,
+  "production_key_custody_qualified": false,
+  "physical_hardware_qualified": false,
+  "release_qualified": false
+}

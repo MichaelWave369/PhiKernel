@@ -3,6 +3,7 @@ mod memory;
 pub(crate) mod platform;
 mod runtime;
 mod tpm;
+pub(crate) mod boot_context;
 use crate::{emit, fail, r02::arch};
 use core::mem::MaybeUninit;
 use phikernel_native::memory::MemoryMap;

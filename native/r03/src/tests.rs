@@ -199,3 +199,148 @@ fn static_elf_rejects_writable_executable_overlap_and_noncode_entry() {
     bad[24..32].copy_from_slice(&(elf::BASE + 12288).to_le_bytes());
     assert!(matches!(elf::inspect(&bad), Err(elf::Error::Entry)));
 }
+
+fn pe() -> std::vec::Vec<u8> {
+    let mut v = vec![0; 1024];
+    v[..2].copy_from_slice(b"MZ");
+    v[60..64].copy_from_slice(&128u32.to_le_bytes());
+    v[128..132].copy_from_slice(b"PE\0\0");
+    for (at, value) in [
+        (132, 0x8664u16),
+        (134, 1),
+        (148, 240),
+        (152, 0x20b),
+        (220, 10),
+    ] {
+        v[at..at + 2].copy_from_slice(&value.to_le_bytes());
+    }
+    for (at, value) in [
+        (168, 4096u32),
+        (184, 4096),
+        (188, 512),
+        (208, 8192),
+        (212, 512),
+        (400, 1),
+        (404, 4096),
+        (408, 512),
+        (412, 512),
+        (428, 0x60000020),
+    ] {
+        v[at..at + 4].copy_from_slice(&value.to_le_bytes());
+    }
+    v
+}
+
+#[test]
+fn kernel_pe_gate_rejects_bad_bounds_imports_wx_and_noncode_entry() {
+    use super::boot_contract as boot;
+    let good = pe();
+    assert_eq!(boot::validate_pe(&good), Ok(()));
+    for (at, value) in [
+        (60, u32::MAX),
+        (168, 8191),
+        (184, 2048),
+        (208, u32::MAX),
+        (272, 1),
+        (400, u32::MAX),
+        (404, 512),
+        (412, 1024),
+        (428, 0xe0000020),
+    ] {
+        let mut bad = good.clone();
+        bad[at..at + 4].copy_from_slice(&value.to_le_bytes());
+        assert!(
+            boot::validate_pe(&bad).is_err(),
+            "accepted malformed PE at {}",
+            at
+        );
+    }
+    assert!(boot::validate_pe(&good[..500]).is_err());
+    let mut bad = good.clone();
+    bad[220..222].copy_from_slice(&3u16.to_le_bytes());
+    assert!(boot::validate_pe(&bad).is_err());
+}
+
+#[test]
+fn kernel_and_recovery_channels_cannot_exchange_signed_authority() {
+    use super::boot_contract as boot;
+    let payload = pe();
+    let mut raw = manifest(&payload, 2);
+    raw[12..16].copy_from_slice(&image::KERNEL_IMAGE.to_le_bytes());
+    raw[64..76].fill(0);
+    raw[80..112].copy_from_slice(&boot::kernel_channel());
+    raw = seal(raw, b"PHI-IMAGE-V3\0\0\0\0");
+    assert!(boot::verify_kernel(&raw, &payload, false).is_ok());
+    assert!(matches!(
+        boot::verify_kernel(&raw, &payload, true),
+        Err(image::Error::Policy)
+    ));
+    raw[80..112].copy_from_slice(&boot::recovery_channel());
+    raw = seal(raw, b"PHI-IMAGE-V3\0\0\0\0");
+    assert!(boot::verify_kernel(&raw, &payload, true).is_ok());
+    assert!(boot::verify_kernel(&raw, &payload, false).is_err());
+    let mut bad = payload.clone();
+    bad[1000] ^= 1;
+    assert!(boot::verify_kernel(&raw, &bad, true).is_err());
+}
+
+#[test]
+fn copied_boot_context_enforces_epoch_challenge_and_readonly_purpose() {
+    use super::boot_contract::{Context, AUTHORIZED_ROLLBACK, NORMAL, RECOVERY};
+    let mut c = Context {
+        magic: *b"PHIBCTX4",
+        version: 4,
+        epoch: 2,
+        floor: 2,
+        flags: 0,
+        purpose: NORMAL,
+        image_digest: [1; 32],
+        manifest_digest: [2; 32],
+        nonce: [3; 16],
+    };
+    assert_eq!(c.validate(2, &[3; 16], false), Ok(()));
+    assert!(c.validate(1, &[3; 16], false).is_err());
+    assert!(c.validate(2, &[4; 16], false).is_err());
+    assert!(c.validate(2, &[3; 16], true).is_err());
+    c.purpose = RECOVERY;
+    c.flags = 1;
+    assert_eq!(c.validate(2, &[3; 16], true), Ok(()));
+    c.floor = 3;
+    assert!(c.validate(2, &[3; 16], true).is_err());
+    c.purpose = AUTHORIZED_ROLLBACK;
+    assert_eq!(c.validate(2, &[3; 16], false), Ok(()));
+    c.flags = 0;
+    assert!(c.validate(2, &[3; 16], false).is_err());
+    c.flags = 3;
+    assert!(c.validate(2, &[3; 16], false).is_err());
+}
+
+#[test]
+fn kernel_rollback_has_separate_domain_and_counter_without_floor_reduction() {
+    use super::boot_contract as boot;
+    let mut raw = [0; 192];
+    raw[..8].copy_from_slice(b"PHIKRB04");
+    for (at, value) in [(8, 2u64), (16, 7), (24, 1), (80, 1), (88, 8), (96, 4)] {
+        raw[at..at + 8].copy_from_slice(&value.to_le_bytes());
+    }
+    raw[32..64].copy_from_slice(&hash(b"older signed kernel"));
+    raw[64..80].copy_from_slice(&[9; 16]);
+    raw = seal(raw, b"PHI-KERN-RB-V4\0\0");
+    let permission = boot::authorize_kernel_rollback(&raw, 2, 7, &[9; 16]).unwrap();
+    assert!(permission.readonly);
+    assert_eq!(permission.epoch, 1);
+    assert_eq!(permission.counter, 7);
+    for (floor, usage, nonce) in [(3, 7, [9; 16]), (2, 8, [9; 16]), (2, 7, [8; 16])] {
+        assert!(boot::authorize_kernel_rollback(&raw, floor, usage, &nonce).is_err());
+    }
+    assert!(image::authorize_rollback(&raw, &image::DEVELOPMENT_ROOT, 2, 7, &[9; 16]).is_err());
+    let mut bad = raw;
+    bad[16..24].copy_from_slice(&u64::MAX.to_le_bytes());
+    bad[88..96].fill(0);
+    bad = seal(bad, b"PHI-KERN-RB-V4\0\0");
+    assert!(boot::authorize_kernel_rollback(&bad, 2, u64::MAX, &[9; 16]).is_err());
+    let mut bad = raw;
+    bad[80..88].fill(0);
+    bad = seal(bad, b"PHI-KERN-RB-V4\0\0");
+    assert!(boot::authorize_kernel_rollback(&bad, 2, 7, &[9; 16]).is_err());
+}

@@ -99,6 +99,7 @@ def build_services(destination: Path, config: Path) -> dict:
         ("probe", 1, 16, 1002),
         ("compute", 1, 16, 1003),
         ("hardwareprobe", 1, 16, 1004),
+        ("installer",1,1072,0),
         ("application1", 1, 16, 1001),
         ("application2", 1, 16, 1001),
     ]
