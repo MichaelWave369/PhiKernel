@@ -53,6 +53,7 @@ FIELDS = {
     "r03_device_revoke": "bdf:i generation:i dma_pages_reclaimed:i bus_master_disabled:b translations_invalidated:b",
     "r03_driver_restart": "generation:i fresh_pid:i preauthorized_budget:i old_grants_restored:b",
     "r03_dma_fault": "sid:i iova:i reason:i canary_preserved:b",
+    "r03_dma_fault_drain": "sid:i generation:i records:i canary_preserved:b",
     "r03_accounting": "cpu_ticks:i idle_ticks:i total_ticks:i max_ready_wait:i starvation_bound:i",
     "r03_complete": "case:i ticks:i device_irqs:i driver_restarts:i driver_faults:i baseline_frames:i final_frames:i kernel_canary_preserved:b hardware_qualified:b release_qualified:b",
     "r03_power_cut": "generation:i data_bytes:i commit_written:b authority_restored:b",
@@ -538,6 +539,11 @@ def verify(
             and restart["old_grants_restored"] is False,
             "recovered data restored device authority",
         )
+    # Older immutable receipts predate the explicit retirement-drain event.
+    # If present, the new event must lie strictly between old grant revocation
+    # and replacement admission; no non-DMA case may emit it.
+    drains = by_name.get("r03_dma_fault_drain", [])
+    require(not drains or case == "dma-fault", "unexpected DMA retirement drain")
     if case == "dma-fault":
         fault = one("r03_dma_fault")
         require(
@@ -547,6 +553,18 @@ def verify(
             and not 0x10000000 <= fault["iova"] < 0x10020000,
             "no out-of-domain DMA denial",
         )
+        if drains:
+            drain = one("r03_dma_fault_drain")
+            revocation = next(e for e in by_name["r03_device_revoke"] if e["generation"] == 1)
+            grant = next(e for e in by_name["r03_device_grant"] if e["generation"] == 2)
+            require(
+                drain["sid"] == fault["sid"] == 40
+                and drain["generation"] == 1
+                and 1 <= drain["records"] <= 256
+                and drain["canary_preserved"] is True
+                and fault["seq"] < revocation["seq"] < drain["seq"] < grant["seq"],
+                "DMA retirement drain not bound to revoked generation",
+            )
     if case in (
         "recover",
         "recovery",

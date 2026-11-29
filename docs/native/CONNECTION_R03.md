@@ -135,3 +135,21 @@ real DMA fault and driver restart in the single-device profiles. A two-device
 VM still needs distinct signed warrants, per-device memory owners, MSI-X/IRQ
 routing, device discovery, runtime driver slots, fault dispatch and end-to-end
 concurrent storage/network evidence. No simultaneous I/O is claimed or promoted.
+
+### DMA fault retirement ordering repair
+
+The #52 PR checks passed, but its merged main push `7eb7469` failed the
+storage DMA-negative case: the actual forbidden write was denied, the canary
+remained intact, generation 1 was revoked and generation 2 admitted, then an
+identical SID/address/reason record triggered `R03_UNEXPECTED_DMA_FAULT`.
+[Failed CI artifact](https://github.com/MichaelWave369/PhiKernel/actions/runs/46319325055/artifacts/15332373981)
+retains that trace and QEMU's fault-compression diagnostic. The prior fault
+handler acknowledged the record before the device had been stopped. The new
+handler peeks without acknowledgment, revokes and resets the old device, then
+drains matching records before admitting a replacement. It bounds enumeration
+by CAP.NFR and the mapped register page, rejects overflow, unrelated faults or
+remaining pending records, and rechecks the canary. A distinct retirement-drain
+event documents ordering without treating multiple hardware records as multiple
+successful driver recoveries. Unexpected faults after replacement remain fatal.
+Historical receipts without the new event remain readable. All existing VM
+acceptance cases remain required; CI must validate the repair.

@@ -428,19 +428,61 @@ impl Iommu {
         self.domains.release(bdf, generation)
             .unwrap_or_else(|_| fail("R03_DMA_DOMAIN_RELEASE"));
     }
-    pub fn fault(&mut self) -> Option<(u16, u64, u8)> {
+    fn fault_slots(&self) -> (u64, u64) {
         let offset = ((self.cap >> 24) & 1023) * 16;
+        let count = ((self.cap >> 40) & 255) + 1;
+        if offset < 0x40 || offset + count * 16 > 4096 {
+            fail("R03_IOMMU_FAULT_REGISTER_BOUNDS");
+        }
+        (offset, count)
+    }
+    fn fault_at(&self, offset: u64) -> Option<(u16, u64, u8)> {
         let high = unsafe { read64(self.base + offset + 8) };
         if high & (1 << 63) == 0 {
             return None;
         }
-        let address = unsafe { read64(self.base + offset) };
-        let sid = high as u16;
-        let reason = (high >> 32) as u8;
-        unsafe {
-            write64(self.base + offset + 8, 1 << 63);
-            write32(self.base + 0x34, 1);
+        Some((
+            high as u16,
+            unsafe { read64(self.base + offset) },
+            (high >> 32) as u8,
+        ))
+    }
+    pub fn fault(&self) -> Option<(u16, u64, u8)> {
+        // Peek without acknowledging. Clearing the valid bit while the old
+        // requester is still live permits another fault from the same DMA
+        // operation to be recorded and misattributed to its replacement.
+        let (offset, count) = self.fault_slots();
+        for i in 0..count {
+            if let Some(fault) = self.fault_at(offset + i * 16) {
+                return Some(fault);
+            }
         }
-        Some((sid, address, reason))
+        if unsafe { read32(self.base + 0x34) } & 3 != 0 {
+            fail("R03_IOMMU_UNACCOUNTED_FAULT");
+        }
+        None
+    }
+    pub fn drain_retired_fault(&self, expected: (u16, u64, u8)) -> u64 {
+        // Caller has already reset the retired device, disabled bus master
+        // and invalidated its context/IOTLB. Never clear an unrelated fault.
+        let (offset, count) = self.fault_slots();
+        let mut drained = 0;
+        for i in 0..count {
+            let at = offset + i * 16;
+            if let Some(fault) = self.fault_at(at) {
+                if fault != expected {
+                    fail("R03_IOMMU_UNEXPECTED_RETIRED_FAULT");
+                }
+                unsafe { write64(self.base + at + 8, 1 << 63) };
+                drained += 1;
+            }
+        }
+        fence(Ordering::SeqCst);
+        // Overflow means evidence was lost; do not silently clear it. All
+        // valid records and primary-pending status must be gone before bind.
+        if drained == 0 || self.fault().is_some() {
+            fail("R03_IOMMU_FAULT_DRAIN_INCOMPLETE");
+        }
+        drained
     }
 }

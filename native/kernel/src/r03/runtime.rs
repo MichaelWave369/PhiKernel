@@ -523,6 +523,14 @@ impl Runtime {
             }
             self.driver_faults += 1;
             self.finish(0, true, "DMA_FAULT");
+            let drained = self.iommu.drain_retired_fault((sid, at, reason));
+            if !self.device.canary_ok() {
+                fail("R03_DMA_CANARY_AFTER_RETIREMENT");
+            }
+            emit("r03_dma_fault_drain", format_args!(
+                ",\"sid\":{},\"generation\":{},\"records\":{},\"canary_preserved\":true",
+                sid, self.device.generation, drained
+            ));
             self.restart();
             true
         } else {
