@@ -1,0 +1,17 @@
+{
+  "schema": "phikernel.native.contribution.v1",
+  "issue": 33,
+  "problem_key": "native-r0-independent-uefi-bootstrap",
+  "authority": "NONE",
+  "criteria": {
+    "relevance": "Issue 33 has no independent hardware kernel. This candidate implements the first native boot and protection experiments.",
+    "reproduction": "native/tools/suite.py launches fresh QEMU processes and preserves the raw serial logs, command lines and firmware hashes.",
+    "uniqueness": "Read-only review found issue 33 as the sole native initiative, no open PhiKernel PRs and no native directory on main.",
+    "minimality": "Changes are isolated under native plus additive documentation and a native CI job. Python constitutional internals and Linux adapter defaults are preserved.",
+    "verification": "Exact clean commit, source inventory, executable/image hashes, two builds and observed CPU fault/timer evidence are required.",
+    "regression_testing": "Run all existing Python tests, Rust library checks, host negative tests and five VM cases.",
+    "provenance": "Original Rust and Python source, pinned Rust 1.91.1, UEFI specification references and captured tool/firmware identities; no upstream kernel code imported.",
+    "accountability": "MichaelWave369 owns review and release authority. Generated receipts admit only a candidate for human review.",
+    "maintainer_time": "One native milestone PR, one master tracker and dependency-linked phase issues; no external automated patch submissions. Evidence is attached once per CI run."
+  }
+}

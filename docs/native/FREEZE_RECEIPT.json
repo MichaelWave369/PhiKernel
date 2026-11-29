@@ -1,0 +1,20 @@
+{
+  "schema": "phikernel.native.specification-freeze.v1",
+  "candidate": "native-r0.1",
+  "controlling_specification": "docs/native/OPERATION_INDEPENDENCE_NATIVE.md",
+  "specification_sha256": "8d6add97ff548f6b63d78b20891f0a2b4be12f561fb199a519e0d98743eb4ffe",
+  "source_baseline": "b877706a18aa0470f6dbb38f00c163a02915b75f",
+  "master_tracker": "https://github.com/MichaelWave369/PhiKernel/issues/34",
+  "authority_order": ["Current explicit operator instruction", "Attached mission and accepted steering", "Existing repository boundaries", "Milestone implementation choices"],
+  "accepted_steering": ["Continue without Defense Factory."],
+  "authorized_actions": ["Read-only ecosystem assessment", "Reversible local implementation and dependencies", "Local and QEMU tests", "Isolated branches", "Dependency-linked issues", "Focused draft PRs", "Read and repair CI failures"],
+  "unauthorized_actions": ["Merge PRs", "Bypass protection", "Release qualification", "Physical installation", "Modify operator disks or firmware", "External automated patch submissions", "Automatic privilege expansion"],
+  "implemented_scope": ["N01 native boot acceptance candidate", "N02 bounded physical ownership and supervisor paging probes", "N03 owned IDT and xAPIC timer foundation", "C01 authority-free observation schema/export", "X01 technical contribution gate", "X02 preservation metadata registry", "X03 build/CI/provenance infrastructure"],
+  "retained_deferred_requirements": ["General memory manager and heap", "Owned GDT/TSS/stacks and ring-3 separation", "Preemptive scheduler and accounting", "Processes/syscalls/capability IPC", "Storage and signed recovery", "Isolated hardware services", "Networking/graphics/input", "ELF/portable runtime", "PhiOS desktop and local computation", "Physical hardware qualification"],
+  "assumptions": ["Honest host/compiler/runner; nonce and hashes are not attestation", "One QEMU TCG x86_64 CPU, pc-q35-8.2, qemu64, 128 MiB", "Firmware-loaded low identity mapping exists for bootstrap", "No models or untrusted user tasks execute in the kernel"],
+  "material_architecture_deviations": [],
+  "implementation_choices": ["Combined UEFI loader/kernel PE image with no firmware calls after successful exit", "Original deterministic FAT16 boot volume", "No external Cargo dependencies", "Temporary bounded four-GiB supervisor identity map and reserved firmware GDT/stack", "Subset probes do not complete later phases"],
+  "requirements_register": "docs/native/PROGRESS.md",
+  "release_authority": "Human operator only",
+  "human_decisions_required_for_this_candidate": []
+}

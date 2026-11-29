@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "phikernel.native.observation.v1",
+  "title": "Public native execution observation; no authority or attestation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "repository", "commit", "source_sha256", "image_sha256", "serial_sha256", "firmware_code_sha256", "execution_kind", "reported_status", "authority", "grants", "observations"],
+  "properties": {
+    "schema": {"const": "phikernel.native.observation.v1"},
+    "repository": {"const": "MichaelWave369/PhiKernel"},
+    "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+    "source_sha256": {"$ref": "#/$defs/hash"},
+    "image_sha256": {"$ref": "#/$defs/hash"},
+    "serial_sha256": {"$ref": "#/$defs/hash"},
+    "firmware_code_sha256": {"$ref": "#/$defs/hash"},
+    "execution_kind": {"const": "QEMU_TCG_EXECUTION"},
+    "reported_status": {"const": "EMULATION_VERIFIED"},
+    "authority": {"const": "NONE"},
+    "grants": {"const": []},
+    "observations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["native_boot", "firmware_handoff", "supervisor_page_faults", "timer_interrupts", "user_processes", "persistent_storage", "native_network", "native_graphics", "hardware_qualified", "release_qualified"],
+      "properties": {
+        "native_boot": {"const": true},
+        "firmware_handoff": {"const": true},
+        "supervisor_page_faults": {"const": true},
+        "timer_interrupts": {"const": true},
+        "user_processes": {"const": false},
+        "persistent_storage": {"const": false},
+        "native_network": {"const": false},
+        "native_graphics": {"const": false},
+        "hardware_qualified": {"const": false},
+        "release_qualified": {"const": false}
+      }
+    }
+  },
+  "$defs": {"hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+}
