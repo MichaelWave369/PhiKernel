@@ -64,6 +64,16 @@ fault/canary evidence, resource revocation, fresh driver admission and a complet
 valid exchange afterward. Other malformed guest output remains a rejection.
 Deferred IRQ timeout returns are recorded explicitly in the native errno log.
 
+The first published network CI run on QEMU 8.2.2 / OVMF emitted an 86-byte
+IPv6 MLDv1 report before any reference Ethernet exchange. The independent peer
+rejected that first frame and exited, leaving the native client to time out.
+The original [failed capture](https://github.com/MichaelWave369/PhiKernel/actions/runs/46312518705/artifacts/15330373315)
+retains the raw bytes and rejection. The peer and offline verifier now recognize
+only that exact first-frame control artifact, retain its bytes/hash and label,
+and send no reply. It earns no native traffic or IPv6 qualification credit.
+Repeated, altered or later instances still fail closed, and all original
+ARP/UDP challenge, malformed-input, DMA and recovery gates remain mandatory.
+
 Protocol references are the [VirtIO 1.2 specification](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html),
 [RFC 826](https://www.rfc-editor.org/rfc/rfc826),
 [RFC 791](https://www.rfc-editor.org/rfc/rfc791),

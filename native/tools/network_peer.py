@@ -19,6 +19,17 @@ PEER = bytes((192, 0, 2, 1))
 LOCAL_PORT = 3690
 PEER_PORT = 3691
 
+# Exact IPv6 MLDv1 startup report observed in the Ubuntu 24.04 / OVMF
+# CI failure (artifact 15330373315). No native IPv6 support is claimed.
+# Only the first captured frame may match this fixed control artifact.
+STARTUP_MLD = bytes.fromhex(
+    "3333ff36900152540036900186dd6000000000200001"
+    "00000000000000000000000000000000"
+    "ff0200000000000000000001ff369001"
+    "3a000502000001008300603400000000"
+    "ff0200000000000000000001ff369001"
+)
+
 
 def checksum(data: bytes) -> int:
     if len(data) % 2:
@@ -117,7 +128,13 @@ def parse_guest(frame: bytes) -> tuple[str, bytes]:
     return "UDP", frame[42 : 14 + size]
 
 
-def classify_guest(frame: bytes, allow_denied_dma: bool = False) -> tuple[str, bytes]:
+def classify_guest(
+    frame: bytes, allow_denied_dma: bool = False, *, first_frame: bool = False
+) -> tuple[str, bytes]:
+    # Preserve the narrowly identified startup control frame without responding
+    # or crediting it as native traffic. All later IPv6 frames remain invalid.
+    if first_frame and frame == STARTUP_MLD:
+        return "STARTUP_MLD_ARTIFACT", b""
     # Some QEMU versions emit a zero-filled Ethernet frame after a denied DMA
     # read. Preserve that negative artifact; it never counts as valid traffic.
     if allow_denied_dma and frame == bytes(60):
@@ -189,7 +206,9 @@ class Peer:
                         raise ValueError("unbounded native frame count")
                     self.guest.append(frame)
                     try:
-                        kind, payload = classify_guest(frame, self.allow_denied_dma)
+                        kind, payload = classify_guest(
+                            frame, self.allow_denied_dma, first_frame=len(self.guest) == 1
+                        )
                     except ValueError:
                         self.events.append(
                             {

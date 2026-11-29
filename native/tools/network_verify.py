@@ -44,8 +44,14 @@ def verify(
     )
     guest = decode_wire(guest_wire)
     host = decode_wire(host_wire)
-    parsed = [classify_guest(frame, case == "dma-fault") for frame in guest]
+    parsed = [
+        classify_guest(frame, case == "dma-fault", first_frame=index == 0)
+        for index, frame in enumerate(guest)
+    ]
     labels = Counter(kind for kind, _ in parsed)
+    # The optional exact startup artifact cannot satisfy any native wire gate.
+    startup_frames = labels.pop("STARTUP_MLD_ARTIFACT", 0)
+    require(0 <= startup_frames <= 1, "unexpected startup control artifacts")
     denied_frames = labels.pop("DMA_BLOCKED_ZERO_FRAME", 0)
     require(
         0 <= denied_frames <= int(case == "dma-fault"),

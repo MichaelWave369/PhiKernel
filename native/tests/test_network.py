@@ -53,6 +53,32 @@ class NetworkHostTests(unittest.TestCase):
             with self.subTest(enabled=enabled), self.assertRaises(ValueError):
                 classify_guest(packet, enabled)
 
+    def test_startup_mld_is_exact_first_frame_only_and_never_native_traffic(self):
+        # Raw first frame retained in failed CI artifact 15330373315, without
+        # the four-byte QEMU socket framing prefix.
+        frame = bytes.fromhex(
+            "3333ff36900152540036900186dd6000000000200001"
+            "00000000000000000000000000000000"
+            "ff0200000000000000000001ff369001"
+            "3a000502000001008300603400000000"
+            "ff0200000000000000000001ff369001"
+        )
+        self.assertEqual(len(frame), 86)
+        self.assertEqual(
+            classify_guest(frame, first_frame=True), ("STARTUP_MLD_ARTIFACT", b"")
+        )
+        for invalid, first in [
+            (frame, False),
+            (frame[:-1], True),
+            (frame + b"\0", True),
+            (frame[:-1] + b"\x02", True),
+            (frame[:6] + bytes(6) + frame[12:], True),
+        ]:
+            with self.subTest(first=first), self.assertRaises(ValueError):
+                classify_guest(invalid, first_frame=first)
+        with self.assertRaises(ValueError):
+            parse_guest(frame)
+
     def test_raw_capture_decoder_rejects_truncation_excess_and_oversized_frames(self):
         frame = bytes(60)
         raw = struct.pack("!I", 60) + frame
