@@ -15,8 +15,8 @@ no comments or implementation PR. PhiOS foundation
 `9e281c80f4f6a4e22c630032c09afd5d7d8e07b6`; its Linux/native distinction and
 normalized boundary are retained.
 
-The full [source inventory](INTEGRATION_BOUNDARIES.md) records 14 checked-out
-repositories (PhiKernel, PhiOS and 12 ecosystem projects), exact inspected heads,
+The full [source inventory](INTEGRATION_BOUNDARIES.md) records 15 checked-out
+repositories (PhiKernel, PhiOS and 13 ecosystem projects), exact inspected heads,
 actual interface candidates and unresolved names. No external runtime was ported
 or silently substituted. The [architecture decision](ARCHITECTURE.md) explains
 the original Rust direction, temporary bootstrap choices, unsafe boundaries,
@@ -90,6 +90,9 @@ is the declared QEMU profile only. Physical CPUs, NVMe, USB, NICs, GPUs, the
 operator's workstation and daily-driver readiness are unverified. Images are
 unsigned research artifacts; Secure Boot, signed update/rollback and release
 qualification remain blocked. No physical OS/disk/bootloader/firmware was modified.
+The [hardware qualification procedure](HARDWARE_QUALIFICATION.md) defines the
+read-only inventory, VM and separately authorized physical-test gates; the current
+QEMU-specific image is not a physical test candidate.
 
 Defense Factory is excluded by explicit operator steering. No security scan or
 independent audit is claimed. Automated execution evidence does not establish

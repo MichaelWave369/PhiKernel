@@ -22,7 +22,8 @@ runtime is imported into the kernel. Existing source/license scopes remain separ
 | TIEKAT | No standalone exact-name repository resolved; existing PhiKernel adapters reviewed without redistribution | Preserve normalized boundary and private-internal guardrails; no code copied to PhiOS/native |
 | ANC `39c531e65a4c9359d83447fc50cda70c67c0f2e3` | README, `anc/integrations/` plus existing PhiKernel bridge | Advisory risk envelopes/host plans; not authenticated authority, native sandboxing or syscall enforcement |
 | Altermath `ecb7ab12ba8a1d112ab180457ddde161426e93b9` | README, `src/junction-contract.js`, causal research contracts | Simulation/research interfaces; no scheduling or memory-permission authority derived from results |
-| NBG → NBGPocketMesh `7912d5bab40effb621906833f0ab83bad511018f` | README, continuity/bridge modules and tests | Simulation-only routing research with authority NONE; no native device or model implementation |
+| NBG → NestedBubbleGear `41cf5be77cdd9958db55ae8de4bab559f30d79e0` | README, `schemas/epistemic-transition-receipt.schema.json`, `src/governanceKeyholes.js`, `LICENSE_POLICY.md` | Original NBG framework, distinct from PocketMesh. Epistemic origins and `authorityChanged: false` support the conceptual boundary; permissive research receipt fields/display fingerprints are not a privileged ABI or authenticated authority. No source/prose imported; code/research terms remain separate. |
+| NBGPocketMesh `7912d5bab40effb621906833f0ab83bad511018f` | README, continuity/bridge modules and tests | Separate NBG-related simulation/routing project with authority NONE; no native device or model implementation |
 
 Defense Factory is excluded from ongoing work at the operator's request. No scan,
 security certification or imported finding is claimed. All local checks and CI
