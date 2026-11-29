@@ -1,0 +1,19 @@
+{
+  "schema": "phikernel.native.syscall.v1",
+  "instruction": "int 0x80",
+  "number_register": "rax",
+  "arguments": ["rdi", "rsi", "rdx"],
+  "result_register": "rax",
+  "numbers": {
+    "EXIT": 0, "YIELD": 1, "SLEEP": 2, "SEND": 3, "RECEIVE": 4,
+    "REVOKE": 5, "ALLOCATE": 6, "RELEASE": 7, "ARM": 8, "TICKS": 9, "REPORT": 10,
+    "LOOKUP": 11, "MAP_SHARED": 12
+  },
+  "errors": {
+    "INVALID": -22, "EXHAUSTED": -12, "BAD_HANDLE": -9, "POINTER": -14,
+    "PERMISSION": -13, "EXPIRED": -110, "REVOKED": -128, "UNSUPPORTED": -38, "QUEUE_FULL": -11
+  },
+  "limits": {"processes": 8, "user_heap_pages": 4, "message_bytes": 64, "queue_messages": 4, "sleep_ticks": 16},
+  "authority_scope": "Only explicitly issued capabilities inside the disposable reference VM; no host or PhiOS runtime authority.",
+  "unsupported": ["Linux syscall ABI", "POSIX", "unbounded allocation", "host actions", "models", "device access"]
+}

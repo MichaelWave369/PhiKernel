@@ -27,7 +27,7 @@ def verify_artifacts(build_dir: Path) -> dict:
         raise ValueError("invalid build manifest")
     if manifest.get("schema") != "phikernel.native.build.v1":
         raise ValueError("unsupported build manifest")
-    if manifest.get("mode") not in {"normal", "panic", "stale-key", "unexpected-fault"}:
+    if manifest.get("mode") not in {"normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage"}:
         raise ValueError("unsupported boot mode")
     files = manifest.get("source_files")
     if not isinstance(files, dict) or not files:
@@ -55,7 +55,10 @@ def verify_artifacts(build_dir: Path) -> dict:
     return manifest
 
 
-def verify_transcript(raw: str, manifest: dict, nonce: str, returncode: int, timed_out: bool) -> list[dict]:
+def verify_transcript(raw: str, manifest: dict, nonce: str, returncode: int, timed_out: bool, storage_case=None) -> list[dict]:
+    if manifest.get("mode") in {"r02", "r02-permissions", "r02-shared", "r02-storage"}:
+        from r02_verify import verify
+        return verify(raw,manifest,nonce,returncode,timed_out,storage_case)
     if timed_out:
         raise ValueError("QEMU timed out; no boot acceptance")
     if len(raw) > 1_000_000:
@@ -171,9 +174,19 @@ def verify_transcript(raw: str, manifest: dict, nonce: str, returncode: int, tim
 
 
 def execute(build_dir: Path, evidence: Path, qemu: str, code: Path, variables: Path,
-            timeout: int = 30) -> dict:
+            timeout: int = 30, storage: Path | None = None, storage_case: str | None = None) -> dict:
     build_dir, evidence = build_dir.resolve(), evidence.resolve()
     manifest = verify_artifacts(build_dir)
+    storage_before = None
+    if manifest["mode"] == "r02-storage":
+        if storage is None or storage_case not in {"format", "append", "prepare", "recover", "corrupt"}:
+            raise ValueError("explicit disposable storage and scenario required")
+        if storage.is_symlink() or not storage.resolve().is_relative_to(Path(__file__).resolve().parents[1] / "out") or not storage.is_file() or storage.stat().st_size != 32768:
+            raise ValueError("storage must be a disposable 32-KiB regular file under native/out")
+        storage = storage.resolve()
+        storage_before = digest(storage)
+    elif storage is not None or storage_case is not None:
+        raise ValueError("storage attachment requires the explicit storage profile")
     if evidence.exists():
         raise ValueError("evidence directory must be new; preserved runs are immutable")
     evidence.mkdir(parents=True)
@@ -191,6 +204,9 @@ def execute(build_dir: Path, evidence: Path, qemu: str, code: Path, variables: P
                "-device", "virtio-blk-pci,drive=boot", "-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
                "-fw_cfg", f"name=opt/phikernel/nonce,string={nonce}",
                "-serial", f"file:{evidence / 'serial.log'}"]
+    if storage is not None:
+        command += ["-drive", f"if=none,id=continuity,format=raw,cache=writeback,file={storage}",
+                    "-device", "virtio-blk-pci,drive=continuity,disable-modern=on,addr=0x5,num-queues=1"]
     data_dir = Path(os.environ.get("QEMU_DATA_DIR", "/usr/share/qemu"))
     if data_dir.is_dir():
         command += ["-L", str(data_dir.resolve())]
@@ -216,8 +232,11 @@ def execute(build_dir: Path, evidence: Path, qemu: str, code: Path, variables: P
         "elapsed_seconds": round(time.monotonic() - start, 3),
         "hardware_qualified": False, "release_qualified": False, "authority": "NONE",
     }
+    if storage is not None:
+        record["storage"] = {"case": storage_case, "path": str(storage), "bytes": 32768,
+                             "before_sha256": storage_before, "after_sha256": digest(storage)}
     try:
-        record["events"] = verify_transcript(serial.read_text(errors="replace"), manifest, nonce, returncode, timed_out)
+        record["events"] = verify_transcript(serial.read_text(errors="replace"), manifest, nonce, returncode, timed_out, storage_case)
         # Detect accidental artifact modification while the VM was executing.
         verify_artifacts(build_dir)
         record["status"] = "PASS"
@@ -237,6 +256,8 @@ if __name__ == "__main__":
     parser.add_argument("--ovmf-code", required=True, type=Path)
     parser.add_argument("--ovmf-vars", required=True, type=Path)
     parser.add_argument("--timeout", type=int, choices=range(5, 61), default=30)
+    parser.add_argument("--storage", type=Path)
+    parser.add_argument("--storage-case", choices=("format", "append", "prepare", "recover", "corrupt"))
     args = parser.parse_args()
-    result = execute(args.build, args.evidence, args.qemu, args.ovmf_code, args.ovmf_vars, args.timeout)
+    result = execute(args.build, args.evidence, args.qemu, args.ovmf_code, args.ovmf_vars, args.timeout, args.storage, args.storage_case)
     print(json.dumps({k: result[k] for k in ("status", "kind", "returncode", "serial_sha256", "firmware_code_sha256")}, indent=2))

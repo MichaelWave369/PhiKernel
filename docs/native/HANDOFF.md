@@ -1,5 +1,8 @@
 # Candidate verification handoff
 
+This retained handoff describes R0.1. Current work continues in the
+[R0.2 report](R02_REPORT.md) and [R0.2 architecture contract](ARCHITECTURE_R02.md).
+
 **Project:** PhiKernel Native. **Candidate:** native-r0.1.
 **Verification scope:** non-destructive source/build/VM checks; no physical install.
 

@@ -1,0 +1,19 @@
+{
+  "schema": "phikernel.native.specification-freeze.v1",
+  "candidate": "native-r0.2",
+  "controlling_specification": "docs/native/OPERATION_INDEPENDENCE_NATIVE.md",
+  "additive_specification": "docs/native/R02_SPEC.md",
+  "additive_specification_sha256": "b373821ef090fc11ebc96158a2fcdfd0bb4f9b0590528d148a7605bff9680b16",
+  "source_baseline": "87444e594b459b5fc124b302a698eddf6f91cc8f",
+  "phios_baseline": "4dabd106fcca4817b31e1775b8957d47fd008020",
+  "master_tracker": "https://github.com/MichaelWave369/PhiKernel/issues/34",
+  "operator_steering": [
+    "Continue without Defense Factory",
+    "Wrap up at the current checkpoint; no further feature work this turn"
+  ],
+  "authority": "Implementation and draft publication only; no merge, release or physical installation",
+  "architecture_contract": "docs/native/ARCHITECTURE_R02.md",
+  "requirements_register": "docs/native/PROGRESS.md",
+  "hardware_qualified": false,
+  "release_qualified": false
+}

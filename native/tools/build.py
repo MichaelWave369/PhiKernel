@@ -9,6 +9,7 @@ import tempfile
 
 from image import make_image, validate_pe
 from sbom import write_sbom
+from userspace import build_userspace
 
 NATIVE = Path(__file__).resolve().parents[1]
 REPO = NATIVE.parent
@@ -37,8 +38,10 @@ def run(command, **kwargs) -> str:
 
 
 def compile_efi(target_dir: Path, source: str, commit: str, mode: str) -> bytes:
+    user = build_userspace(NATIVE, target_dir / "user")
     env = dict(os.environ, PHI_SOURCE_SHA256=source, PHI_SOURCE_COMMIT=commit,
-               PHI_BOOT_MODE=mode, CARGO_TARGET_DIR=str(target_dir))
+               PHI_BOOT_MODE=mode, CARGO_TARGET_DIR=str(target_dir),
+               PHI_USER_PROGRAM=user["path"], PHI_ABI_RS=user["abi_path"])
     env["RUSTFLAGS"] = (f"--remap-path-prefix={REPO}=/src/phikernel "
                         "-C no-redzone=yes -C link-arg=/timestamp:0 -C link-arg=/debug:none")
     subprocess.run(["cargo", "+" + RUST, "build", "--locked", "--offline", "--release",
@@ -82,6 +85,7 @@ def build(out: Path, mode: str, reproducible: bool, require_clean: bool = False)
         "toolchain": RUST, "efi_sha256": sha256(efi), "image_sha256": sha256(image),
         "reproducible_two_builds": reproducible, "volume_payloads": ["EFI/BOOT/BOOTX64.EFI"],
         "linux_in_image": False, "release_qualified": False,
+        "userspace": {k: v for k, v in build_userspace(NATIVE, out / "user").items() if k not in {"path", "abi_path"}},
     }
     (out / "build.json").write_text(json.dumps(manifest, indent=2) + "\n")
     return manifest
@@ -90,7 +94,7 @@ def build(out: Path, mode: str, reproducible: bool, require_clean: bool = False)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=NATIVE / "out/normal")
-    parser.add_argument("--mode", choices=["normal", "panic", "stale-key", "unexpected-fault"], default="normal")
+    parser.add_argument("--mode", choices=["normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage"], default="normal")
     parser.add_argument("--check-reproducible", action="store_true")
     parser.add_argument("--require-clean", action="store_true")
     args = parser.parse_args()

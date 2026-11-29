@@ -105,19 +105,19 @@ impl Frame {
     }
 }
 
-pub struct FramePool<const N: usize> {
+pub struct FramePool<const N: usize, const QUOTA: usize = OWNER_QUOTA> {
     base: u64,
     owners: [u64; N],
     generations: [u64; N],
 }
 
-impl<const N: usize> FramePool<N> {
+impl<const N: usize, const QUOTA: usize> FramePool<N, QUOTA> {
     pub fn new(region: Region) -> Result<Self, MemoryError> {
-        if N == 0
+        if N == 0 || QUOTA == 0
             || region.base < 0x10_0000
             || region.base % PAGE_SIZE != 0
             || region.pages < N as u64
-            || region.base.checked_add((N as u64) * PAGE_SIZE).is_none()
+            || (N as u64).checked_mul(PAGE_SIZE).and_then(|n| region.base.checked_add(n)).is_none()
         {
             return Err(MemoryError::InvalidPool);
         }
@@ -132,7 +132,7 @@ impl<const N: usize> FramePool<N> {
         if owner == 0 {
             return Err(MemoryError::InvalidOwner);
         }
-        if self.owners.iter().filter(|&&o| o == owner).count() >= OWNER_QUOTA {
+        if self.owners.iter().filter(|&&o| o == owner).count() >= QUOTA {
             return Err(MemoryError::Quota);
         }
         let i = self
@@ -174,6 +174,9 @@ impl<const N: usize> FramePool<N> {
         self.owners[((frame.address - self.base) / PAGE_SIZE) as usize] = 0;
         Ok(())
     }
+
+    pub fn allocated(&self) -> usize { self.owners.iter().filter(|&&o| o != 0).count() }
+    pub fn owned_by(&self, owner: u64) -> usize { self.owners.iter().filter(|&&o| o == owner).count() }
 }
 
 #[cfg(test)]

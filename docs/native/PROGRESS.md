@@ -1,50 +1,40 @@
 # Operation Independence: Native progress
 
-Master: [#34](https://github.com/MichaelWave369/PhiKernel/issues/34).
-The controlling [mission](OPERATION_INDEPENDENCE_NATIVE.md) is preserved verbatim.
-This candidate implements the initial native vertical; it does not complete nine phases.
+Master: [#34](https://github.com/MichaelWave369/PhiKernel/issues/34); original
+initiative [#33](https://github.com/MichaelWave369/PhiKernel/issues/33).
+The original mission and R0.1 evidence are preserved. R0.2 continues from the
+operator-merged #43 and PhiOS #456. The current candidate stays draft.
 
-| Phase / work item | Implementation | Build | Emulation | Hardware | Release | Gate still open |
-| --- | --- | --- | --- | --- | --- | --- |
-| 01 GENESIS — [#33](https://github.com/MichaelWave369/PhiKernel/issues/33) | Complete candidate | Verified locally | Verified locally; clean published-head receipt required | Unverified | Unqualified | Final clean CI receipt; broader issue #33 also needs later user/syscall gates |
-| 02 MATTER — [#35](https://github.com/MichaelWave369/PhiKernel/issues/35) | Partial, IN_PROGRESS | Subset verified | Frame and CPL0 paging probes only | Unverified | Unqualified | General allocator/heap, owned GDT/TSS/stacks, actual ring-3 isolation |
-| 03 TIME — [#36](https://github.com/MichaelWave369/PhiKernel/issues/36) | Partial, IN_PROGRESS | Subset verified | Owned IDT and xAPIC ticks only | Unverified | Unqualified | Contexts, preemption, calibrated clock, accounting, fairness/watchdog |
-| 04 BOUNDARIES — [#37](https://github.com/MichaelWave369/PhiKernel/issues/37) | BLOCKED | No | No | No | No | User processes, scheduler, syscalls/capability IPC |
-| 05 CONTINUITY — [#38](https://github.com/MichaelWave369/PhiKernel/issues/38) | BLOCKED | No | No | No | No | Native block I/O, filesystem, persistence, signed recovery |
-| 06 SENSES — [#39](https://github.com/MichaelWave369/PhiKernel/issues/39) | BLOCKED; registry metadata exists | Metadata validator only | No native driver | No | No | Isolated services, PCI/MMIO/DMA/IOMMU and restart proof |
-| 07 CONNECTION — [#40](https://github.com/MichaelWave369/PhiKernel/issues/40) | BLOCKED | No | No | No | No | Native network/display/input services |
-| 08 INTEROPERABILITY — [#41](https://github.com/MichaelWave369/PhiKernel/issues/41) | BLOCKED | No | No | No | No | ELF loader, isolated runtime, syscall compatibility |
-| 09 SOVEREIGNTY — [#42](https://github.com/MichaelWave369/PhiKernel/issues/42) | BLOCKED | No | No | No | No | Native session, persistent apps and bounded local computation |
+| Phase | Current implementation and executed scope | Remaining qualification gate |
+| --- | --- | --- |
+| 01 GENESIS — #33 | Native UEFI boot, exit handoff, reproducible image; original five VM cases retained | Exact-head CI for each candidate; hardware/release unqualified |
+| 02 MATTER — #35 | Owned GDT/TSS, eight guarded stack boundaries, bounded heap, eight ring-3 address spaces, CPU permission faults and reclamation | Clean published-head R0.2 suite admission; bounded single-CPU reference only |
+| 03 TIME — #36 | Real preemption, GPR/legacy FP/SIMD preservation, lifecycle, waits, accounting, fairness replay and stalled-task budget | Clean published-head suite; calibrated wall time, SMP and kernel preemption unqualified |
+| 04 BOUNDARIES — #37 | Original user program, minimal syscall ABI, bounded owner/generation handles, expiry/revocation, IPC, shared-memory rights and discovery | Clean published-head suite; fixed embedded workload/service policy, no general executable loader |
+| 05 CONTINUITY — #38 | IN_PROGRESS: real VirtIO writes/flush, restart persistence, interrupted-commit recovery and corruption rejection | General filesystem/service permissions, signed updates, rollback protection and recovery environment |
+| 06 SENSES — #39 | IN_PROGRESS foundation: actual root-bus PCI enumeration and trusted kernel block driver | Isolated driver service, IOMMU/DMA isolation, driver restart containment; no physical compatibility claim |
+| 07 CONNECTION — #40 | BLOCKED; no native networking/display/input/audio service | Storage and isolated driver/service prerequisites |
+| 08 INTEROPERABILITY — #41 | BLOCKED; original flat user code executes, no ELF/WASM/POSIX loader | Runtime, file/service and compatibility contracts |
+| 09 SOVEREIGNTY — #42 | BLOCKED; no native PhiOS desktop or local inference | Native services, persistent applications, compatibility and hardware qualification |
 
-The Phase 01 acceptance target is `EMULATION_VERIFIED`; per-commit suite/CI receipts
-are authoritative. No JSON status in this repository independently certifies a
-different commit. All hardware and release flags remain false. A phase with
-verified subset probes stays `IN_PROGRESS`, not fully `EMULATION_VERIFIED`.
+The [R0.2 architecture contract](ARCHITECTURE_R02.md) maps fixed limits, syscall
+semantics, CPU fault cases and authority boundaries to executable code. The
+[R0.2 report](R02_REPORT.md) distinguishes the implemented subset from the full
+nine-phase mission. A passing local run is not exact-head CI or release authority.
 
-## Requirement-to-build register
+## Executable verification register
 
-| IDs | Requirement source | Implementation / verification | Dependency and status |
-| --- | --- | --- | --- |
-| N01.1–N01.4 | Phase 01: UEFI, entry, image, reference VM | `native/kernel/src/main.rs`, `uefi.rs`, `tools/image.py`, `tools/build.py`, `tools/run.py` | Implemented; real VM receipt |
-| N01.5–N01.8 | Serial, identity, map, firmware exit | `io.rs`, `main.rs`; ordered nonce/identity/map/exit events | Implemented; stale-key recovery verified |
-| N01.9–N01.11 | Panic, CPU, machine evidence | Panic/unexpected-fault modes; strict transcript/manifest verifier | Implemented; preserved real logs and negative cases |
-| N02.1 | Physical ownership/release, quotas and exhaustion | `memory.rs`, actual `frame_probe` | Bounded subset; IN_PROGRESS |
-| N02.2 | Own tables, guards and permissions | `paging.rs`, `arch.rs`; actual CPU faults and CR3 switches | CPL0 subset; user/heap/general lifecycle deferred |
-| N03.1 | IDT/exceptions/APIC/timer | `arch.rs`, real IRQ counter | Shared foundation only; scheduling deferred |
-| C01 | Normalized PhiOS boundary | `native/contracts/observation-v1.schema.json`, strict exporter | Implemented observation-only; no authority or execution integration |
-| X01 | Nine evidence-admission criteria | `native/contribution.json`, `tools/admission.py`, CI | Technical gate and dedup fingerprint; human semantic review required |
-| X02 | Legacy preservation registry | `native/registry/legacy-hardware.json`, validator/tests | Documentation-only; no compatibility promotion |
-| X03 | Build provenance, SBOM, CI and regressions | Rust lock/toolchain, two builds, artifacts, Python baseline | Exact published-head CI required per candidate |
-| N04–N09 | Remaining mission requirements | Phase issues above retain full gates | BLOCKED by missing native mechanisms; not scaffolded as implemented |
+| Requirement | Implementation | Required evidence |
+| --- | --- | --- |
+| R0.1 preservation | Existing native modes and evidence/native/r0.1 | Five real VM runs plus original rejection tests; 430 Python regressions |
+| Owned machine state and guarded memory | native/kernel/src/r02/arch.rs, memory.rs; mechanisms.rs | SGDT/STR/CS/RSP, eight real guard faults, heap exhaustion/clearing, actual CPL3 faults |
+| Contexts and time | r02/runtime.rs and arch.rs | Independent CR3 roots, actual timer preemption, FP/GPR sentinels, host schedule replay |
+| Capability/process boundary | canonical syscall-v1.json, original userspace/r02.S | Positive execution; invalid/expired/revoked/foreign handles, pointer errors, IPC and shared mapping denials |
+| Cleanup | Owned frame/slab/capability/message/shared lifetimes | Per-process reclamation, baseline/final frame equality, zero heap/cap/message/shared count and cleared reuse |
+| Continuity subset | r02/storage.rs and journal.rs | Five actual storage VMs; data/commit/flush, captured sector hashes, read-only recovery and corruption rejection |
+| C-track | observation-v1/v2 schema and exporter; PhiOS optional reader | Exact source/image/log pins; intake remains REPORTED_UNVERIFIED, authority NONE |
+| Publication | Original workflow plus additive R0.2 suite | Exact published-head CI and retained raw logs; draft status; no automatic merge |
 
-## Next executable tasks
-
-1. Finish clean exact-head acceptance and review the preserved failure paths.
-2. Own GDT/TSS and guarded kernel/exception stacks; implement/reclaim a bounded heap.
-3. Enter ring 3 in separate user mappings and prove denied kernel access/syscalls.
-4. Add independently scheduled contexts, preemption, accounting and bounded fairness.
-5. Build process/capability lifetime and IPC before permitting isolated driver work.
-
-NUMA, huge pages, additional architectures and physical Intel/AMD/NVIDIA support
-remain research/qualification tasks. The operator's Windows workstation is a
-future non-destructive target; this mission does not modify it.
+Next session starts with current draft/CI state, repairs any failures first, then
+continues the unfulfilled Phase 05/06 gates. It must not reset the mission or
+repeat completed native implementation. All physical and release flags remain false.

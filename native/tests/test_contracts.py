@@ -7,7 +7,7 @@ import unittest
 
 NATIVE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(NATIVE / "tools"))
-from contracts import OBSERVATIONS, admit_candidate, strict_json, validate_observation, validate_registry
+from contracts import OBSERVATIONS, OBSERVATIONS_R02, R02_LIMITS, R02_PROFILE, admit_candidate, strict_json, validate_observation, validate_registry
 
 
 def observation_fixture():
@@ -19,6 +19,28 @@ def observation_fixture():
 
 
 class ContractTests(unittest.TestCase):
+    def test_r02_public_contract_is_bounded_and_does_not_reinterpret_v1(self):
+        value = observation_fixture()
+        value.update(schema="phikernel.native.observation.v2",observations=dict(OBSERVATIONS_R02),
+                     reference_profile=R02_PROFILE,limits=dict(R02_LIMITS))
+        self.assertEqual(validate_observation(value),value)
+        schema = strict_json((NATIVE / "contracts/observation-v2.schema.json").read_text())
+        self.assertEqual(set(schema["required"]),set(value))
+        self.assertEqual(set(schema["properties"]["observations"]["required"]),set(OBSERVATIONS_R02))
+        self.assertEqual(set(schema["properties"]["limits"]["required"]),set(R02_LIMITS))
+        for key in OBSERVATIONS_R02:
+            changed = copy.deepcopy(value)
+            changed["observations"][key] = not changed["observations"][key]
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                validate_observation(changed)
+        changed = copy.deepcopy(value)
+        changed["limits"]["vcpus"] = True
+        with self.assertRaises(ValueError):
+            validate_observation(changed)
+        changed = copy.deepcopy(value)
+        changed["schema"] = "phikernel.native.observation.v1"
+        with self.assertRaises(ValueError):
+            validate_observation(changed)
     def test_rejects_ambiguous_and_unbounded_json(self):
         for raw in ('{"x":1,"x":2}', '{"x":NaN}', '{"x":Infinity}', 'x' * 1_000_001):
             with self.subTest(raw=raw[:40]), self.assertRaises(ValueError):

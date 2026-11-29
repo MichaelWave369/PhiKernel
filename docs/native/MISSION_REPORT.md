@@ -1,5 +1,8 @@
 # Operation Independence: Native — R0.1 mission report
 
+Historical milestone report, preserved with its original scope. Continue with
+the [R0.2 report](R02_REPORT.md) and [current progress](PROGRESS.md).
+
 The first native implementation exists and has executed original kernel code in
 QEMU without a Linux guest. This report covers a bootstrap/protection milestone;
 the complete OS remains under development. The controlling mission is preserved

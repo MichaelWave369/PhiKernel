@@ -42,6 +42,10 @@ show a reported, unverified observation and keep permissions empty. This contrac
 does not replace NBG-A, existing constitutional runtime adapters, app manifests,
 user grants, warrants, leases, signed human authority or the PhiOS release hold.
 
-Future native service requests need separately designed deterministic capability
-handles and lifetime/revocation checks. Recovered memory or session identity never
-reconstitutes a grant. No current research integration bypasses those requirements.
+R0.2 adds an independent `phikernel.native.observation.v2` process-reference shape
+with fixed bounds. It preserves v1 and never turns a report into a grant. The
+[R0.2 architecture contract](ARCHITECTURE_R02.md) describes local native handles,
+owner/generation/rights/expiry checks, revocation, IPC, shared mappings and lookup.
+These operate only inside the explicitly selected reference VM. Recovered memory
+or session identity never reconstitutes a grant. Hosted ecosystem integrations
+remain advisory/observation-only and are not imported into the native kernel.

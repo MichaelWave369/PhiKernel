@@ -22,7 +22,7 @@ jobs:
       - name: Prepare reference tools
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y qemu-system-x86 ovmf
+          sudo apt-get install --no-install-recommends -y qemu-system-x86 ovmf binutils
           rustup toolchain install 1.91.1 --profile minimal --target x86_64-unknown-uefi
       - name: Run Rust ownership and firmware-layout checks
         run: cargo +1.91.1 test --manifest-path native/Cargo.toml --locked --offline --lib --target x86_64-unknown-linux-gnu
@@ -40,6 +40,13 @@ jobs:
             > native/out/ci/admission.json
           python3 native/tools/export_observation.py --build native/out/ci/normal \
             --execution native/out/ci/normal-run --output native/out/ci/observation.json
+      - name: Execute owned memory, preemption, IPC and continuity reference
+        run: |
+          python3 native/tools/r02_suite.py --out native/out/ci-r02 --require-clean \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+          python3 native/tools/export_observation.py --build native/out/ci-r02/r02 \
+            --execution native/out/ci-r02/processes-run --output native/out/ci-r02/observation-v2.json
       - name: Preserve research image and execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -55,3 +62,11 @@ jobs:
             native/out/ci/normal/BOOTX64.EFI
             native/out/ci/normal/phikernel.img
             native/out/ci/normal/licenses/*
+            native/out/ci-r02/**/*.json
+            native/out/ci-r02/**/*.log
+            native/out/ci-r02/**/qemu.stdout
+            native/out/ci-r02/**/qemu.stderr
+            native/out/ci-r02/*/BOOTX64.EFI
+            native/out/ci-r02/*/phikernel.img
+            native/out/ci-r02/*/licenses/*
+            native/out/ci-r02/*.img

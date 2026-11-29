@@ -81,13 +81,7 @@ fn u32_at(data: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(data[at..at + 4].try_into().unwrap())
 }
 
-pub fn probe(map: MemoryMap<'_>) {
-    arch::install_idt();
-    let mut pool = FramePool::<64>::new(
-        map.pool_region(64)
-            .unwrap_or_else(|_| fail("PAGING_REGION")),
-    )
-    .unwrap();
+pub(crate) fn image_pages(mut map: impl FnMut(u64, u64)) {
     // SAFETY: __ImageBase is supplied by the PE linker and points to this firmware-loaded image.
     let image_base = core::ptr::addr_of!(__ImageBase) as u64;
     if image_base & 4095 != 0 || image_base + 4096 > (1 << 32) {
@@ -115,26 +109,6 @@ pub fn probe(map: MemoryMap<'_>) {
     {
         fail("IMAGE_SECTION_BOUNDS");
     }
-    // SAFETY: all page-table frames are fresh owned RAM; interrupts are disabled and no users exist.
-    unsafe {
-        let root = allocate(&mut pool, 3);
-        let pdpt = allocate(&mut pool, 3);
-        put(root, 0, pdpt | PRESENT | WRITE);
-        for gigabyte in 0..4 {
-            let pd = allocate(&mut pool, 3);
-            put(pdpt, gigabyte, pd | PRESENT | WRITE);
-            for i in 0..512 {
-                put(
-                    pd,
-                    i,
-                    (gigabyte as u64 * (1 << 30) + i as u64 * (1 << 21))
-                        | PRESENT
-                        | WRITE
-                        | HUGE
-                        | NX,
-                );
-            }
-        }
         // All data is NX; only executable, non-writable PE sections become executable.
         for page in (0..size).step_by(4096) {
             let mut permissions = PRESENT | NX;
@@ -157,14 +131,38 @@ pub fn probe(map: MemoryMap<'_>) {
                         | if executable { 0 } else { NX };
                 }
             }
-            map_page(
-                root,
-                image_base + page,
-                image_base + page,
-                permissions,
-                &mut pool,
-            );
+            map(image_base + page, permissions);
         }
+}
+
+pub fn probe(map: MemoryMap<'_>) {
+    arch::install_idt();
+    let mut pool = FramePool::<64>::new(
+        map.pool_region(64)
+            .unwrap_or_else(|_| fail("PAGING_REGION")),
+    )
+    .unwrap();
+    // SAFETY: all page-table frames are fresh owned RAM; interrupts are disabled and no users exist.
+    unsafe {
+        let root = allocate(&mut pool, 3);
+        let pdpt = allocate(&mut pool, 3);
+        put(root, 0, pdpt | PRESENT | WRITE);
+        for gigabyte in 0..4 {
+            let pd = allocate(&mut pool, 3);
+            put(pdpt, gigabyte, pd | PRESENT | WRITE);
+            for i in 0..512 {
+                put(
+                    pd,
+                    i,
+                    (gigabyte as u64 * (1 << 30) + i as u64 * (1 << 21))
+                        | PRESENT
+                        | WRITE
+                        | HUGE
+                        | NX,
+                );
+            }
+        }
+        image_pages(|address, permissions| map_page(root, address, address, permissions, &mut pool));
         map_page(root, 0, 0, 0, &mut pool); // null guard
         let a = allocate(&mut pool, 6);
         let b = allocate(&mut pool, 6);
