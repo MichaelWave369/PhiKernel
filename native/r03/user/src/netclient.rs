@@ -80,6 +80,8 @@ pub extern "C" fn _start(_role: u64) -> ! {
         p::UNSUPPORTED,
     );
     let h = open(cap, net::LOOPBACK, 1000);
+    error(cap, p::NET_ECHO, [h, 0, 0, 0], &payload, p::PERMISSION);
+    error(cap, p::NET_ECHO, [u64::MAX, 0, 0, 0], &payload, p::STALE);
     ok(cap, p::NET_SEND, [h, 0, 0, 0], &payload);
     receive(cap, h, &payload);
     error(cap, p::NET_RECV, [h, 0, 0, 0], &[], p::AGAIN);
@@ -117,6 +119,17 @@ pub extern "C" fn _start(_role: u64) -> ! {
         ok(cap, p::NET_SEND, [h, 0, 0, 0], &payload);
         receive(cap, h, &payload);
         u::report(0x441, 1, payload.len() as u64);
+        let mut challenge = payload;
+        challenge[..16].copy_from_slice(b"PHI-NATIVE-ICMP4");
+        error(cap, p::NET_ECHO, [h, 0, 0, 0], &[], p::INVALID);
+        let echo = ok(cap, p::NET_ECHO, [h, 0, 0, 0], &challenge);
+        u::expect(
+            echo.length == challenge.len() as u64
+                && echo.argument[0] == challenge.len() as u64
+                && echo.bytes[..challenge.len()] == challenge,
+            5204,
+        );
+        u::report(0x444, 1, challenge.len() as u64);
     }
     ok(cap, p::NET_CLOSE, [h, 0, 0, 0], &[]);
     let digest = hash(&payload);

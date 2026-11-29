@@ -85,6 +85,35 @@ impl Network {
         }
         Err(p::TIMED_OUT)
     }
+    fn echo(&mut self, bytes: &[u8], out: &mut [u8; net::DATAGRAM]) -> Result<usize, i64> {
+        let peer = self.resolve()?;
+        let mut frame = [0; net::FRAME];
+        self.sequence = self.sequence.checked_add(1).ok_or(p::EXHAUSTED)?;
+        let sequence = self.sequence;
+        let n = net::echo_request(&mut frame, &self.mac, &peer, bytes, sequence)?;
+        device(p::NET_FRAME_TX, &frame[..n])?;
+        let mut rejected = 0;
+        for _ in 0..16 {
+            let response = device(p::NET_FRAME_RX, &[])?;
+            let frame = &response.bytes[..response.length as usize];
+            if frame.len() >= 14 && frame[12..14] == [8, 6] {
+                self.arp_message(frame);
+                continue;
+            }
+            match net::read_echo_reply(frame, &self.mac, &peer, sequence, bytes) {
+                Ok(payload) => {
+                    out[..payload.len()].copy_from_slice(payload);
+                    u::report(0x427, rejected, sequence as u64);
+                    return Ok(payload.len());
+                }
+                Err(_) => {
+                    self.drops += 1;
+                    rejected += 1;
+                }
+            }
+        }
+        Err(p::TIMED_OUT)
+    }
     fn exchange(&mut self, bytes: &[u8], out: &mut [u8; net::DATAGRAM]) -> Result<usize, i64> {
         let peer = self.resolve()?;
         let mut frame = [0; net::FRAME];
@@ -197,6 +226,29 @@ pub extern "C" fn _start(_role: u64) -> ! {
                         sockets.slots[index].length = length;
                         length = 0;
                         Ok(size as i64)
+                    }
+                }
+            },
+            p::NET_ECHO => match sockets.check(e.sender, m.argument[0], u::ticks()) {
+                Err(error) => Err(error),
+                Ok(index) => {
+                    if sockets.slots[index].address != net::PEER {
+                        Err(p::PERMISSION)
+                    } else if m.length == 0 || m.length as usize > net::DATAGRAM
+                        || m.argument[1..] != [0; 3]
+                    {
+                        Err(p::INVALID)
+                    } else {
+                        match network.echo(&m.bytes[..m.length as usize], &mut output) {
+                            Ok(n) => match sockets.check(e.sender, m.argument[0], u::ticks()) {
+                                Ok(_) => {
+                                    length = n;
+                                    Ok(n as i64)
+                                }
+                                Err(error) => Err(error),
+                            },
+                            Err(error) => Err(error),
+                        }
                     }
                 }
             },

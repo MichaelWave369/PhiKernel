@@ -3,7 +3,7 @@
 import hashlib
 from collections import Counter
 from r03_verify import verify as native_verify, require
-from network_peer import decode_wire, classify_guest
+from network_peer import decode_wire, classify_guest, echo_reply
 
 CASES = ("network", "driver-fault", "dma-fault", "network-no-peer")
 
@@ -58,9 +58,11 @@ def verify(
         "unexpected DMA-denial wire artifacts",
     )
     expected = b"PHI-NATIVE-UDP04" + nonce.encode()
+    echo_challenge = b"PHI-NATIVE-ICMP4" + nonce.encode()
     require(
         labels["ARP_REQUEST"] >= 1
-        and all(data == expected for kind, data in parsed if kind == "UDP"),
+        and all(data == expected for kind, data in parsed if kind == "UDP")
+        and all(data == echo_challenge for kind, data in parsed if kind == "ICMP_ECHO_REQUEST"),
         "no real ARP transmission or wrong UDP challenge",
     )
     require(
@@ -152,6 +154,7 @@ def verify(
         require(
             not host
             and labels["UDP"] == 0
+            and labels["ICMP_ECHO_REQUEST"] == 0
             and labels["ARP_REPLY"] == 0
             and any(e["slot"] == 2 and e["code"] == 0x443 for e in reports)
             and any(
@@ -168,7 +171,9 @@ def verify(
         )
     else:
         require(
-            labels == {"ARP_REQUEST": 1, "UDP": 1, "ARP_REPLY": 1}
+            labels == {"ARP_REQUEST": 1, "UDP": 1, "ARP_REPLY": 1, "ICMP_ECHO_REQUEST": 1}
+            and any(e["slot"] == 2 and e["code"] == 0x444 and e["a"] == 1 and e["b"] == 48 for e in reports)
+            and any(e["slot"] == 1 and e["code"] == 0x427 and e["a"] == 2 and e["b"] == 2 for e in reports)
             and any(e["slot"] == 2 and e["code"] == 0x441 for e in reports)
             and any(
                 e["slot"] == 1 and e["code"] == 0x421 and e["a"] >= 7 and e["b"] == 2
@@ -192,9 +197,23 @@ def verify(
             "BAD_IPV4_CHECKSUM",
             "OVERSIZED_FOR_PROFILE",
             "UDP_ECHO",
+            "BAD_ICMP_CHECKSUM",
+            "WRONG_ICMP_SEQUENCE",
+            "ICMP_ECHO_REPLY",
         }
         require(
-            {e["kind"] for e in incoming} == required and len(incoming) == 11,
+            {e["kind"] for e in incoming} == required and len(incoming) == 14,
             "missing independent malformed packet injection",
+        )
+        require(
+            host[-3:] == [
+                echo_reply(echo_challenge, 2, bad_checksum=True),
+                echo_reply(echo_challenge, 2, wrong_sequence=True),
+                echo_reply(echo_challenge, 2),
+            ]
+            and [e["kind"] for e in incoming[-3:]] == [
+                "BAD_ICMP_CHECKSUM", "WRONG_ICMP_SEQUENCE", "ICMP_ECHO_REPLY",
+            ],
+            "ICMP peer inputs differ from exact challenge and negative variants",
         )
     return events

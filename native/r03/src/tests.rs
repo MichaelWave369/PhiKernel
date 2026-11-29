@@ -451,3 +451,36 @@ fn network_socket_bounds_lifetime_ownership_reuse_and_cleanup_are_enforced() {
             .is_err());
     }
 }
+
+#[test]
+fn network_echo_requires_exact_peer_sequence_checksum_and_challenge() {
+    use super::net;
+    let peer = [2, 0, 0, 0, 0, 1];
+    let data = b"odd echo!";
+    let mut frame = [0; net::FRAME];
+    let n = net::echo_request(&mut frame, &net::GUEST_MAC, &peer, data, 2).unwrap();
+    assert_eq!(frame[34], 8);
+    assert_eq!(net::checksum(&frame[14..34]), 0);
+    assert_eq!(net::checksum(&frame[34..42 + data.len()]), 0);
+    frame[..6].copy_from_slice(&net::GUEST_MAC);
+    frame[6..12].copy_from_slice(&peer);
+    frame[26..30].copy_from_slice(&net::PEER.to_be_bytes());
+    frame[30..34].copy_from_slice(&net::GUEST.to_be_bytes());
+    frame[34] = 0;
+    frame[36..38].fill(0);
+    let c = net::checksum(&frame[34..42 + data.len()]);
+    frame[36..38].copy_from_slice(&c.to_be_bytes());
+    assert_eq!(net::read_echo_reply(&frame[..n], &net::GUEST_MAC, &peer, 2, data), Ok(&data[..]));
+    assert!(net::read_echo_reply(&frame[..n], &net::GUEST_MAC, &peer, 3, data).is_err());
+    assert!(net::read_echo_reply(&frame[..n], &net::GUEST_MAC, &peer, 2, b"bad echo!").is_err());
+    for at in [0, 6, 14, 16, 20, 22, 23, 24, 26, 30, 34, 35, 36, 38, 40, 42] {
+        let mut bad = frame;
+        bad[at] ^= 1;
+        assert!(net::read_echo_reply(&bad[..n], &net::GUEST_MAC, &peer, 2, data).is_err());
+    }
+    for size in 0..42 + data.len() {
+        assert!(net::read_echo_reply(&frame[..size], &net::GUEST_MAC, &peer, 2, data).is_err());
+    }
+    assert!(net::echo_request(&mut frame, &net::GUEST_MAC, &peer, &[], 2).is_err());
+    assert!(net::echo_request(&mut frame, &net::GUEST_MAC, &peer, &[0; net::DATAGRAM + 1], 2).is_err());
+}

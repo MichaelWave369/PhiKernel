@@ -1,4 +1,4 @@
-//! Original bounded Ethernet/ARP/IPv4/UDP codec and process-owned socket table.
+//! Original bounded Ethernet/ARP/IPv4/UDP/ICMP echo codec and process-owned socket table.
 //! No driver, model, heap allocation, routing daemon or hosted socket dependency.
 use crate::protocol as p;
 pub const FRAME: usize = 512;
@@ -153,6 +153,84 @@ pub fn read_udp<'a>(frame: &'a [u8], mac: &[u8; 6], peer_mac: &[u8; 6]) -> Resul
         return Err(p::INVALID);
     }
     Ok(&frame[42..14 + size])
+}
+
+/// Bounded IPv4 echo request for the existing static peer. No raw application
+/// access, routing, broadcast, fragmentation or arbitrary ICMP type is admitted.
+pub const ECHO_ID: u16 = 0x3690;
+pub fn echo_request(
+    out: &mut [u8; FRAME],
+    mac: &[u8; 6],
+    peer_mac: &[u8; 6],
+    payload: &[u8],
+    sequence: u16,
+) -> Result<usize, i64> {
+    if payload.is_empty() || payload.len() > DATAGRAM {
+        return Err(p::INVALID);
+    }
+    out.fill(0);
+    out[..6].copy_from_slice(peer_mac);
+    out[6..12].copy_from_slice(mac);
+    put(out, 12, 0x0800);
+    out[14] = 0x45;
+    put(out, 16, (28 + payload.len()) as u16);
+    put(out, 18, sequence);
+    put(out, 20, 0x4000);
+    out[22] = 64;
+    out[23] = 1;
+    out[26..30].copy_from_slice(&GUEST.to_be_bytes());
+    out[30..34].copy_from_slice(&PEER.to_be_bytes());
+    let c = checksum(&out[14..34]);
+    put(out, 24, c);
+    out[34] = 8;
+    put(out, 38, ECHO_ID);
+    put(out, 40, sequence);
+    let end = 42 + payload.len();
+    out[42..end].copy_from_slice(payload);
+    let c = checksum(&out[34..end]);
+    put(out, 36, c);
+    Ok(end.max(60))
+}
+pub fn read_echo_reply<'a>(
+    frame: &'a [u8],
+    mac: &[u8; 6],
+    peer_mac: &[u8; 6],
+    sequence: u16,
+    challenge: &[u8],
+) -> Result<&'a [u8], i64> {
+    if !(42..=FRAME).contains(&frame.len())
+        || challenge.is_empty()
+        || challenge.len() > DATAGRAM
+        || frame[..6] != *mac
+        || frame[6..12] != *peer_mac
+        || word(frame, 12) != 0x0800
+        || frame[14] != 0x45
+        || frame[22] == 0
+        || frame[23] != 1
+    {
+        return Err(p::INVALID);
+    }
+    let size = word(frame, 16) as usize;
+    if size != 28 + challenge.len()
+        || size + 14 > frame.len()
+        || word(frame, 20) & 0xbfff != 0
+        || checksum(&frame[14..34]) != 0
+    {
+        return Err(p::INVALID);
+    }
+    if number(frame, 26) != PEER || number(frame, 30) != GUEST {
+        return Err(p::PERMISSION);
+    }
+    let end = 14 + size;
+    if frame[34..36] != [0, 0]
+        || word(frame, 38) != ECHO_ID
+        || word(frame, 40) != sequence
+        || checksum(&frame[34..end]) != 0
+        || &frame[42..end] != challenge
+    {
+        return Err(p::INVALID);
+    }
+    Ok(&frame[42..end])
 }
 
 #[derive(Clone, Copy)]
