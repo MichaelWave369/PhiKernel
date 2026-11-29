@@ -3,8 +3,8 @@
 use super::memory::{Memory, Space, NX, UC, WRITE};
 use crate::{emit, fail, io};
 use core::sync::atomic::{fence, Ordering};
-use phikernel_native_r03::protocol as p;
-pub const BDF: u16 = 5 << 3;
+use phikernel_native_r03::{dma_domains, protocol as p};
+pub const BDF: u16 = dma_domains::REQUESTERS[0];
 const DMA_OWNER: u64 = 900;
 const IOMMU_OWNER: u64 = 2;
 #[repr(C, align(4096))]
@@ -206,7 +206,9 @@ impl Device {
         if self.live {
             fail("R03_DEVICE_DOUBLE_OWNER");
         }
-        self.generation += 1;
+        self.generation = self.generation.checked_add(1)
+            .filter(|&g| g <= u16::MAX as u64)
+            .unwrap_or_else(|| fail("R03_DEVICE_GENERATION_EXHAUSTED"));
         for (i, &physical) in self.physical.iter().enumerate() {
             memory
                 .map_user(space, p::MMIO + i as u64 * 4096, physical, WRITE | NX | UC)
@@ -272,7 +274,7 @@ impl Device {
         if unsafe { read8(self.kernel[0] + 20) } != 0 || pci(BDF, 4) & 4 != 0 {
             fail("R03_DEVICE_REVOKE_READBACK");
         }
-        iommu.unbind(BDF);
+        iommu.unbind(BDF, self.generation as u16);
         let pages = memory.release_owner(DMA_OWNER);
         self.dma = [0; p::DMA_PAGES];
         self.live = false;
@@ -286,8 +288,9 @@ impl Device {
 pub struct Iommu {
     base: u64,
     context: u64,
-    pdpt: u64,
-    pt: u64,
+    pdpt: [u64; dma_domains::DOMAINS],
+    pt: [u64; dma_domains::DOMAINS],
+    domains: dma_domains::Ledger,
     cap: u64,
     ecap: u64,
     commands: u32,
@@ -305,14 +308,20 @@ impl Iommu {
         }
         let root = memory.page(IOMMU_OWNER);
         let context = memory.page(IOMMU_OWNER);
-        let pdpt = memory.page(IOMMU_OWNER);
-        let pd = memory.page(IOMMU_OWNER);
-        let pt = memory.page(IOMMU_OWNER);
+        let mut pdpt = [0; dma_domains::DOMAINS];
+        let mut pt = [0; dma_domains::DOMAINS];
+        for i in 0..dma_domains::DOMAINS {
+            pdpt[i] = memory.page(IOMMU_OWNER);
+            let pd = memory.page(IOMMU_OWNER);
+            pt[i] = memory.page(IOMMU_OWNER);
+            unsafe {
+                write64(pdpt[i], pd | 3);
+                write64(pd + ((p::IOVA >> 21) & 511) * 8, pt[i] | 3);
+            }
+        }
         let irt = memory.page(IOMMU_OWNER);
         unsafe {
             write64(root, context | 1);
-            write64(pdpt, pd | 3);
-            write64(pd + ((p::IOVA >> 21) & 511) * 8, pt | 3);
             write64(irt, 1 | (65 << 16));
             write64(irt + 8, BDF as u64 | (1 << 18));
             write32(base + 0x38, 1 << 31);
@@ -323,6 +332,7 @@ impl Iommu {
             context,
             pdpt,
             pt,
+            domains: dma_domains::Ledger::new(),
             cap,
             ecap,
             commands: 0,
@@ -380,30 +390,43 @@ impl Iommu {
         }
         fail("R03_IOTLB_INVALIDATION")
     }
-    pub fn bind(&mut self, bdf: u16, domain: u16, frames: &[u64; p::DMA_PAGES]) {
+    pub fn bind(&mut self, bdf: u16, generation: u16, frames: &[u64; p::DMA_PAGES]) {
+        // Only the existing device has signed admission and interrupt routing.
+        // Reserving a second translation tree does not grant device authority.
+        if bdf != BDF {
+            fail("R03_DEVICE_PROFILE_DENIED");
+        }
+        let b = self.domains.bind(bdf, generation, frames)
+            .unwrap_or_else(|_| fail("R03_DMA_DOMAIN_BIND"));
         unsafe {
             for (i, &frame) in frames.iter().enumerate() {
-                write64(self.pt + i as u64 * 8, frame | 3);
+                write64(self.pt[b.slot] + i as u64 * 8, frame | 3);
             }
             write64(
                 self.context + bdf as u64 * 16 + 8,
-                1 | ((domain as u64) << 8),
+                1 | ((b.domain_id as u64) << 8),
             );
-            write64(self.context + bdf as u64 * 16, self.pdpt | 1);
+            fence(Ordering::SeqCst);
+            write64(self.context + bdf as u64 * 16, self.pdpt[b.slot] | 1);
         }
         self.invalidate();
     }
-    pub fn unbind(&mut self, bdf: u16) {
+    pub fn unbind(&mut self, bdf: u16, generation: u16) {
+        let b = self.domains.check_revoke(bdf, generation)
+            .unwrap_or_else(|_| fail("R03_DMA_DOMAIN_REVOKE"));
         unsafe {
             write64(self.context + bdf as u64 * 16, 0);
         }
         self.invalidate();
         unsafe {
+            write64(self.context + bdf as u64 * 16 + 8, 0);
             for i in 0..p::DMA_PAGES {
-                write64(self.pt + i as u64 * 8, 0);
+                write64(self.pt[b.slot] + i as u64 * 8, 0);
             }
         }
         self.invalidate();
+        self.domains.release(bdf, generation)
+            .unwrap_or_else(|_| fail("R03_DMA_DOMAIN_RELEASE"));
     }
     pub fn fault(&mut self) -> Option<(u16, u64, u8)> {
         let offset = ((self.cap >> 24) & 1023) * 16;

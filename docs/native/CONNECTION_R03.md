@@ -113,3 +113,25 @@ Device, one Iommu, one driver slot and a fixed BDF/IRQ/IOVA. A combined profile
 must separate requester domains, context entries, interrupt routing, per-device
 revocation/reset and DMA ownership before accepting simultaneous I/O. Do not
 reuse a single global device domain or widen the existing warrants to do so.
+
+## Multi-device foundation candidate (post-#51)
+
+The kernel allocates separate, initially empty VT-d translation trees for two
+fixed bus-zero requester IDs. The current one-device profile still admits only
+00:05.0. The second requester (00:06.0) remains default-denied: no context is
+published, no interrupt-remapping entry or signed device warrant is assigned,
+and no driver is started for it. Hardware domain IDs are stable and distinct
+from software lifecycle generations. The active domain uses checked generation
+and frame ownership; binding rejects duplicate or overlapping frames, unknown
+requesters, stale generations and invalid frame addresses. Revocation clears
+only the selected requester context and page table and completes global context
+and IOTLB invalidation before releasing its recorded ownership. The current
+runtime still disables bus mastering and resets the selected device first.
+
+Host Rust tests cover two simultaneous **policy** bindings, rejected cross-domain
+aliases and independent release/restart. Those tests are not DMA execution
+proof. The existing 53 actual VM cases remain required unchanged, including
+real DMA fault and driver restart in the single-device profiles. A two-device
+VM still needs distinct signed warrants, per-device memory owners, MSI-X/IRQ
+routing, device discovery, runtime driver slots, fault dispatch and end-to-end
+concurrent storage/network evidence. No simultaneous I/O is claimed or promoted.
