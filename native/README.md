@@ -1,4 +1,40 @@
-# Native PhiKernel R0 candidate
+# Native PhiKernel R0.2 reference candidate
+
+R0.2 owns its GDT/TSS and guarded stacks, enters eight separately mapped ring-3
+contexts, preempts them with xAPIC interrupts, and enforces a bounded syscall,
+capability, IPC and shared-memory boundary. It reclaims task resources and also
+executes a separate disposable-disk persistence/recovery experiment. See the
+[current architecture contract](../docs/native/ARCHITECTURE_R02.md) and
+[nine-phase matrix](../docs/native/PROGRESS.md). These are bounded emulation
+results, not hardware or release qualification.
+
+After committing a clean checkout, run the additive R0.2 suite **as well as** the
+R0.1 suite below:
+
+```sh
+python native/tools/r02_suite.py --out native/out/acceptance-r02 --require-clean \
+  --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+  --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+python native/tools/export_observation.py --build native/out/acceptance-r02/r02 \
+  --execution native/out/acceptance-r02/processes-run \
+  --output native/out/acceptance-r02/observation-v2.json
+```
+
+This builds four R0.2 profiles twice, executes nine real VMs and independently
+replays task scheduling and lifetime evidence. It tests the process profile twice,
+additional CPU permission faults, shared-page rights, then storage format, append,
+interruption before commit, restart recovery, and corruption rejection. Nineteen
+host parser mutations are separately labeled and counted. Actual raw logs, image
+identities and captured disk-sector snapshots remain in the output directory.
+
+Only the explicit `r02-storage` profile attaches a writable **new 32-KiB file under
+native/out** at PCI 00:05.0. Its trusted kernel driver has no DMA/IOMMU isolation;
+the minimal store is not a general filesystem or signed updater. Other profiles
+retain read-only boot volumes and no writable storage. All profiles have no NIC.
+The v2 exported process observation deliberately excludes storage qualification;
+it stays authority NONE and PhiOS displays it as an unsigned, unverified report.
+
+## Retained R0.1 regression profile
 
 Original Rust `no_std` code that boots through UEFI and continues after
 `ExitBootServices` without a Linux guest. The current reference is one QEMU TCG
@@ -16,7 +52,7 @@ then install the pinned Rust toolchain:
 
 ```sh
 sudo apt-get update
-sudo apt-get install --no-install-recommends qemu-system-x86 ovmf
+sudo apt-get install --no-install-recommends qemu-system-x86 ovmf binutils
 rustup toolchain install 1.91.1 --profile minimal --target x86_64-unknown-uefi
 ```
 
@@ -77,7 +113,11 @@ guard, read-only, NX and null faults; image W^X mappings; and eight real xAPIC
 timer interrupts. Fault recovery matches an exact compiled instruction, address,
 error code and CPL0. Any unexpected page fault takes the deterministic panic path.
 
-## Limits that remain gates
+## R0.1 regression profile limits
+
+The following limits describe the preserved `normal`/`stale-key` R0.1 path.
+R0.2's implemented mechanisms and remaining gates are specified above and in its
+architecture contract; the original default is retained as a regression profile.
 
 - All probes execute at CPL0; there is no user process, syscall or capability IPC.
 - Two CR3 roots are a translation test, not demonstrated user-process isolation.
@@ -94,6 +134,6 @@ error code and CPL0. Any unexpected page fault takes the deterministic panic pat
 - No physical machine, including the operator's workstation, has been qualified.
   Nothing in this repository provides authorization to install there.
 
-CI uses `ubuntu-24.04`, checks out the exact PR source head, reruns the VM suite
-and publishes the normal research image plus evidence for 30 days. It does not
+CI uses `ubuntu-24.04`, checks out the exact PR source head, reruns both VM suites
+and publishes all research images plus evidence for 30 days. It does not
 merge, release or install the kernel.

@@ -1,5 +1,10 @@
 # Native bootstrap architecture decision R0
 
+Historical R0.1 decision and limitations. The additive current
+[R0.2 architecture contract](ARCHITECTURE_R02.md) supersedes the deferred memory,
+scheduler and process statements for the explicit R0.2 reference profiles. The
+R0.1 implementation and evidence remain a mandatory regression path.
+
 Controlling source: [Operation Independence: Native](OPERATION_INDEPENDENCE_NATIVE.md),
 SHA-256 `8d6add97ff548f6b63d78b20891f0a2b4be12f561fb199a519e0d98743eb4ffe`.
 User authority permits implementation, isolated branches, draft PRs and actual VM

@@ -5,6 +5,7 @@
 mod arch;
 mod io;
 mod paging;
+mod r02;
 use core::{
     arch::{asm, x86_64::__cpuid},
     fmt::{self, Write},
@@ -130,7 +131,7 @@ pub extern "efiapi" fn efi_main(image: uefi::Handle, table: *mut uefi::SystemTab
     kernel_entry(MemoryMap::new(bytes, stride, version).unwrap_or_else(|_| fail("HANDOFF_MAP")))
 }
 
-fn kernel_entry(map: MemoryMap<'_>) -> ! {
+fn kernel_entry(map: MemoryMap<'static>) -> ! {
     emit(
         "kernel_entry",
         format_args!(",\"firmware_services_available\":false,\"linux_present\":false"),
@@ -153,6 +154,11 @@ fn kernel_entry(map: MemoryMap<'_>) -> ! {
     );
     if MODE == "panic" {
         panic!("intentional post-handoff panic");
+    }
+    if MODE.starts_with("r02") {
+        if extended & (1 << 20) == 0 || basic.edx & (1 << 9) == 0
+            || basic.edx & (7 << 24) != (7 << 24) { fail("R02_CPU_FEATURES"); }
+        r02::enter(map);
     }
     frame_probe(map);
     if extended & (1 << 20) == 0 || basic.edx & (1 << 9) == 0 {

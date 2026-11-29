@@ -15,6 +15,19 @@ OBSERVATIONS = {
     "native_network": False, "native_graphics": False,
     "hardware_qualified": False, "release_qualified": False,
 }
+OBSERVATIONS_R02 = {
+    **OBSERVATIONS, "user_processes": True, "owned_descriptors": True,
+    "guarded_kernel_stacks": True, "bounded_kernel_heap": True,
+    "preemptive_scheduler": True, "resource_reclamation": True,
+    "capability_ipc": True, "authorized_shared_memory": True,
+    "capability_discovery": True, "native_driver_isolation": False,
+    "signed_updates": False,
+}
+R02_PROFILE = "X86_64_QEMU_R02_PROCESS_REFERENCE"
+R02_LIMITS = {"vcpus": 1, "processes": 8, "kernel_heap_slabs": 128,
+              "kernel_slab_bytes": 256, "user_heap_pages": 4,
+              "message_bytes": 64, "queue_messages": 4, "starvation_ticks": 8,
+              "clock_unit": "APIC_TICK"}
 
 
 def strict_json(raw, limit=1_000_000):
@@ -46,9 +59,13 @@ def text(value, maximum=2048):
 
 
 def validate_observation(value):
-    exact(value, {"schema", "repository", "commit", "source_sha256", "image_sha256", "serial_sha256",
-                  "firmware_code_sha256", "execution_kind", "reported_status", "authority", "grants", "observations"})
-    if value["schema"] != "phikernel.native.observation.v1" or value["repository"] != "MichaelWave369/PhiKernel":
+    if type(value) is not dict:
+        raise ValueError("observation must be an object")
+    r02 = value.get("schema") == "phikernel.native.observation.v2"
+    fields = {"schema", "repository", "commit", "source_sha256", "image_sha256", "serial_sha256",
+              "firmware_code_sha256", "execution_kind", "reported_status", "authority", "grants", "observations"}
+    exact(value, fields | ({"reference_profile", "limits"} if r02 else set()))
+    if type(value["schema"]) is not str or value["schema"] not in {"phikernel.native.observation.v1", "phikernel.native.observation.v2"} or value["repository"] != "MichaelWave369/PhiKernel":
         raise ValueError("unsupported source contract")
     if type(value["commit"]) is not str or not COMMIT.fullmatch(value["commit"]):
         raise ValueError("invalid commit")
@@ -59,9 +76,16 @@ def validate_observation(value):
         raise ValueError("unsupported execution claim")
     if value["authority"] != "NONE" or value["grants"] != []:
         raise ValueError("observations cannot grant authority")
-    exact(value["observations"], OBSERVATIONS)
+    expected_observations = OBSERVATIONS_R02 if r02 else OBSERVATIONS
+    if r02:
+        if value["reference_profile"] != R02_PROFILE:
+            raise ValueError("unsupported native reference profile")
+        exact(value["limits"],R02_LIMITS)
+        if any(type(value["limits"][k]) is not type(v) or value["limits"][k] != v for k,v in R02_LIMITS.items()):
+            raise ValueError("unsupported native reference bounds")
+    exact(value["observations"], expected_observations)
     if any(type(value["observations"][k]) is not bool or value["observations"][k] is not expected
-           for k, expected in OBSERVATIONS.items()):
+           for k, expected in expected_observations.items()):
         raise ValueError("unsupported capability promotion")
     return value
 

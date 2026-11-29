@@ -1,0 +1,229 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "phikernel.native.observation.v2",
+  "title": "Public bounded R0.2 process-reference observation; no authority or attestation",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "repository",
+    "commit",
+    "source_sha256",
+    "image_sha256",
+    "serial_sha256",
+    "firmware_code_sha256",
+    "execution_kind",
+    "reported_status",
+    "authority",
+    "grants",
+    "observations",
+    "reference_profile",
+    "limits"
+  ],
+  "properties": {
+    "schema": {
+      "const": "phikernel.native.observation.v2"
+    },
+    "repository": {
+      "const": "MichaelWave369/PhiKernel"
+    },
+    "commit": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{40}$"
+    },
+    "source_sha256": {
+      "$ref": "#/$defs/hash"
+    },
+    "image_sha256": {
+      "$ref": "#/$defs/hash"
+    },
+    "serial_sha256": {
+      "$ref": "#/$defs/hash"
+    },
+    "firmware_code_sha256": {
+      "$ref": "#/$defs/hash"
+    },
+    "execution_kind": {
+      "const": "QEMU_TCG_EXECUTION"
+    },
+    "reported_status": {
+      "const": "EMULATION_VERIFIED"
+    },
+    "authority": {
+      "const": "NONE"
+    },
+    "grants": {
+      "const": []
+    },
+    "observations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "native_boot",
+        "firmware_handoff",
+        "supervisor_page_faults",
+        "timer_interrupts",
+        "user_processes",
+        "persistent_storage",
+        "native_network",
+        "native_graphics",
+        "hardware_qualified",
+        "release_qualified",
+        "owned_descriptors",
+        "guarded_kernel_stacks",
+        "bounded_kernel_heap",
+        "preemptive_scheduler",
+        "resource_reclamation",
+        "capability_ipc",
+        "authorized_shared_memory",
+        "capability_discovery",
+        "native_driver_isolation",
+        "signed_updates"
+      ],
+      "properties": {
+        "native_boot": {
+          "const": true,
+          "type": "boolean"
+        },
+        "firmware_handoff": {
+          "const": true,
+          "type": "boolean"
+        },
+        "supervisor_page_faults": {
+          "const": true,
+          "type": "boolean"
+        },
+        "timer_interrupts": {
+          "const": true,
+          "type": "boolean"
+        },
+        "user_processes": {
+          "const": true,
+          "type": "boolean"
+        },
+        "persistent_storage": {
+          "const": false,
+          "type": "boolean"
+        },
+        "native_network": {
+          "const": false,
+          "type": "boolean"
+        },
+        "native_graphics": {
+          "const": false,
+          "type": "boolean"
+        },
+        "hardware_qualified": {
+          "const": false,
+          "type": "boolean"
+        },
+        "release_qualified": {
+          "const": false,
+          "type": "boolean"
+        },
+        "owned_descriptors": {
+          "const": true,
+          "type": "boolean"
+        },
+        "guarded_kernel_stacks": {
+          "const": true,
+          "type": "boolean"
+        },
+        "bounded_kernel_heap": {
+          "const": true,
+          "type": "boolean"
+        },
+        "preemptive_scheduler": {
+          "const": true,
+          "type": "boolean"
+        },
+        "resource_reclamation": {
+          "const": true,
+          "type": "boolean"
+        },
+        "capability_ipc": {
+          "const": true,
+          "type": "boolean"
+        },
+        "authorized_shared_memory": {
+          "const": true,
+          "type": "boolean"
+        },
+        "capability_discovery": {
+          "const": true,
+          "type": "boolean"
+        },
+        "native_driver_isolation": {
+          "const": false,
+          "type": "boolean"
+        },
+        "signed_updates": {
+          "const": false,
+          "type": "boolean"
+        }
+      }
+    },
+    "reference_profile": {
+      "const": "X86_64_QEMU_R02_PROCESS_REFERENCE"
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "vcpus",
+        "processes",
+        "kernel_heap_slabs",
+        "kernel_slab_bytes",
+        "user_heap_pages",
+        "message_bytes",
+        "queue_messages",
+        "starvation_ticks",
+        "clock_unit"
+      ],
+      "properties": {
+        "vcpus": {
+          "const": 1,
+          "type": "integer"
+        },
+        "processes": {
+          "const": 8,
+          "type": "integer"
+        },
+        "kernel_heap_slabs": {
+          "const": 128,
+          "type": "integer"
+        },
+        "kernel_slab_bytes": {
+          "const": 256,
+          "type": "integer"
+        },
+        "user_heap_pages": {
+          "const": 4,
+          "type": "integer"
+        },
+        "message_bytes": {
+          "const": 64,
+          "type": "integer"
+        },
+        "queue_messages": {
+          "const": 4,
+          "type": "integer"
+        },
+        "starvation_ticks": {
+          "const": 8,
+          "type": "integer"
+        },
+        "clock_unit": {
+          "const": "APIC_TICK",
+          "type": "string"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "hash": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$"
+    }
+  }
+}

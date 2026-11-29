@@ -4,7 +4,7 @@ import json
 from pathlib import Path
 
 from build import REPO, run, source_files
-from contracts import OBSERVATIONS, strict_json, validate_observation
+from contracts import OBSERVATIONS, OBSERVATIONS_R02, R02_LIMITS, R02_PROFILE, strict_json, validate_observation
 from run import digest, verify_artifacts, verify_transcript
 
 
@@ -21,14 +21,17 @@ def export(build_dir: Path, execution_dir: Path) -> dict:
     if digest(serial) != record.get("serial_sha256"):
         raise ValueError("serial log hash mismatch")
     verify_transcript(serial.read_text(), build, record["nonce"], record["returncode"], record["timed_out"])
-    if build["mode"] != "normal":
-        raise ValueError("normal successful boot required")
-    value = {"schema": "phikernel.native.observation.v1", "repository": "MichaelWave369/PhiKernel",
+    if build["mode"] not in {"normal", "r02"}:
+        raise ValueError("successful normal or R0.2 process-reference boot required")
+    r02 = build["mode"] == "r02"
+    value = {"schema": "phikernel.native.observation.v2" if r02 else "phikernel.native.observation.v1", "repository": "MichaelWave369/PhiKernel",
              "commit": build["commit"], "source_sha256": build["source_sha256"],
              "image_sha256": build["image_sha256"], "serial_sha256": record["serial_sha256"],
              "firmware_code_sha256": record["firmware_code_sha256"],
              "execution_kind": "QEMU_TCG_EXECUTION", "reported_status": "EMULATION_VERIFIED",
-             "authority": "NONE", "grants": [], "observations": dict(OBSERVATIONS)}
+             "authority": "NONE", "grants": [], "observations": dict(OBSERVATIONS_R02 if r02 else OBSERVATIONS)}
+    if r02:
+        value.update(reference_profile=R02_PROFILE,limits=dict(R02_LIMITS))
     return validate_observation(value)
 
 
