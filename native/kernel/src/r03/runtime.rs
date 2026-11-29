@@ -6,7 +6,7 @@ use super::{
 use crate::{emit, fail, io, r02::arch};
 use core::fmt;
 use phikernel_native::mechanisms::{Scheduler, State};
-use phikernel_native_r03::{fs::hash, image_manifest as signed, protocol as p};
+use phikernel_native_r03::{fs::hash, image_manifest as signed, irq_routes, protocol as p};
 const COUNT: usize = 8;
 static mut UPDATE_IMAGE: [u8; 65536] = [0; 65536];
 const DRIVER: &[u8] = include_bytes!(env!("PHI3_DRIVER"));
@@ -108,7 +108,8 @@ pub struct Runtime {
     replies: [Reply; 32],
     cookie: u32,
     case: u64,
-    irq_pending: u64,
+    irq_routes: irq_routes::Ledger,
+    primary_irq: Option<irq_routes::Route>,
     irq_total: u64,
     restarts: u64,
     driver_ready: bool,
@@ -199,7 +200,8 @@ impl Runtime {
             replies,
             cookie: seed,
             case,
-            irq_pending: 0,
+            irq_routes: irq_routes::Ledger::new(),
+            primary_irq: None,
             irq_total: 0,
             restarts: 0,
             driver_ready: false,
@@ -319,6 +321,9 @@ impl Runtime {
             self.device
                 .assign(&mut self.memory, &mut self.tasks[0].space, &mut self.iommu,
                     driver_warrant.unwrap_or_else(|| fail("R03_DRIVER_WARRANT")));
+            self.primary_irq = Some(self.irq_routes.activate(
+                super::device::selected_profile(), pid, self.device.generation,
+            ).unwrap_or_else(|_| fail("R03_IRQ_ROUTE_ADMISSION")));
         }
         self.scheduler
             .admit(role)
@@ -396,6 +401,12 @@ impl Runtime {
         {
             fail("R03_KERNEL_EXCEPTION");
         }
+        // Entry stubs for reserved vectors are not active device grants.
+        // Reject them before DMA recovery can consume a trap.
+        if matches!(f.vector, 66 | 67) {
+            arch::timer_eoi();
+            fail("R03_IRQ_ROUTE_INACTIVE");
+        }
         // Collect an IOMMU fault before returning any completion/error to the
         // offending service. A completion IRQ can precede the next timer tick.
         if f.vector != 32 && self.collect_dma_fault() {
@@ -441,19 +452,31 @@ impl Runtime {
             }
             65 => {
                 arch::timer_eoi();
-                self.irq_total += 1;
-                self.irq_pending += 1;
+                let route = self.irq_routes.deliver(65)
+                    .unwrap_or_else(|_| fail("R03_IRQ_ROUTE_INACTIVE"));
+                if Some(route) != self.primary_irq || !self.device.live
+                    || route.owner != self.tasks[0].pid
+                    || route.generation != self.device.generation
+                {
+                    fail("R03_IRQ_ROUTE_IDENTITY");
+                }
+                self.irq_total = self.irq_total.checked_add(1)
+                    .unwrap_or_else(|| fail("R03_IRQ_COUNT_OVERFLOW"));
                 emit(
                     "r03_irq",
                     format_args!(
                         ",\"vector\":65,\"generation\":{},\"owner\":{},\"tick\":{}",
-                        self.device.generation, self.tasks[0].pid, self.scheduler.ticks
+                        route.generation, route.owner, self.scheduler.ticks
                     ),
                 );
                 if matches!(self.tasks[0].wait, Wait::Irq(_))
                     && self.scheduler.states[0] == State::Blocked
                 {
-                    self.irq_pending -= 1;
+                    if !self.irq_routes.take(route)
+                        .unwrap_or_else(|_| fail("R03_IRQ_ROUTE_IDENTITY"))
+                    {
+                        fail("R03_IRQ_ROUTE_EMPTY");
+                    }
                     self.tasks[0].wait = Wait::None;
                     self.tasks[0].frame.set_ax(0);
                     self.scheduler.ready(0).unwrap();
@@ -673,8 +696,9 @@ impl Runtime {
                     result = p::INVALID;
                 } else if network() && b != 0 && b <= self.scheduler.ticks {
                     result = p::TIMED_OUT;
-                } else if self.irq_pending != 0 {
-                    self.irq_pending -= 1;
+                } else if self.irq_routes.take(
+                    self.primary_irq.unwrap_or_else(|| fail("R03_IRQ_ROUTE_INACTIVE")),
+                ).unwrap_or_else(|_| fail("R03_IRQ_ROUTE_IDENTITY")) {
                     result = 0;
                 } else {
                     self.tasks[i].wait = Wait::Irq(if network() { b } else { 0 });
@@ -1340,7 +1364,13 @@ impl Runtime {
         if i == 0 {
             self.device.revoke(&mut self.memory, &mut self.iommu);
             self.driver_ready = false;
-            self.irq_pending = 0;
+            let route = self.primary_irq.take()
+                .unwrap_or_else(|| fail("R03_IRQ_ROUTE_INACTIVE"));
+            if route.owner != pid || route.generation != self.device.generation {
+                fail("R03_IRQ_ROUTE_IDENTITY");
+            }
+            self.irq_routes.retire(route)
+                .unwrap_or_else(|_| fail("R03_IRQ_ROUTE_RETIRE"));
         }
         self.scheduler
             .cancel(i, fault)
@@ -1427,6 +1457,7 @@ impl Runtime {
             }
         }
         if self.memory.allocated() != self.baseline
+            || self.primary_irq.is_some() || !self.irq_routes.empty()
             || self.replies.iter().any(|r| r.live)
             || (matches!(self.case, 6 | 7) && (self.restarts != 1 || self.driver_faults != 1))
         {
