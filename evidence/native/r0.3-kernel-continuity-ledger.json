@@ -1,0 +1,2290 @@
+{
+  "schema": "phikernel.native.boot.immutable-evidence.v1",
+  "certified_source_commit": "861cb731528e119b37c6954b9b8f7afdc4c8697e",
+  "certified_tree": "a5e3e8485f457780414fbbde232c9ccde6f68ab1",
+  "native_source_sha256": "0cc7fa68d0805288f6f24619608816f87b0ac5bee3381e2b03a8ce814b4072a5",
+  "status": "EMULATION_VERIFIED",
+  "authority": "NONE",
+  "grants": [],
+  "certifies_evidence_commit_execution": false,
+  "archive": {
+    "path": "evidence/native/r0.3-kernel-continuity.tar.gz",
+    "bytes": 6074825,
+    "sha256": "dbf24bff71520733189729471fe2c07bc979cf396ce78a2e5c0353930da23b33"
+  },
+  "local": {
+    "qemu_version": "QEMU emulator version 10.0.13 (Debian 1:10.0.13+ds-0+deb13u1)",
+    "boot_image_sha256": "54cb36194bb13c4f2adbbc8a47825cdc72b8c0ec4fcaa3fd59eeecba4ea0f37d",
+    "recovery_boot_image_sha256": "852c92be9e7eb4076d2bef902c78de3ff1d184fb4eaae13aeb131d70d43045be",
+    "loader_sha256": "2c3fd302736ff96d3de0e5e0c5cfcb9547e4dff820ecc0b3b04eb29f815f0f93",
+    "kernel_efi_sha256": {
+      "kernel1": "a9c3b842d0ed5d6818ec90a6f8a6a654021b2b23cde3f935c4520a4e97fa68bb",
+      "kernel2": "4a196aeba880a4bb78848767a9ecf2f7c9bffa3b23a60af38be53cd3126834b1",
+      "recovery": "19c24ef6dbf22b69bd0b58efacb56578963b613b09037b6c74d3b993b2c85320"
+    },
+    "executions": 22,
+    "reproducible_two_build_directories": true
+  },
+  "ci": {
+    "executions_per_native_workflow": 49,
+    "associated_workflows_successful": 4,
+    "boot_image_sha256": "5f22dd97402fd7a0be86876d2b53bb34861bba54d3b9691bcfce28c60ba57a10",
+    "native_source_inventory_matches_local": true,
+    "cross_environment_image_bit_identity_qualified": false,
+    "full_observation": "ci/ci-observation.json"
+  },
+  "private_tpm_state_included": false,
+  "development_signing_root_public": true,
+  "firmware_replacement_qualified": false,
+  "production_update_root_qualified": false,
+  "physical_hardware_qualified": false,
+  "general_purpose_os_qualified": false,
+  "release_qualified": false,
+  "files": [
+    {
+      "path": "ci/boot-case-observations.json",
+      "bytes": 14040,
+      "sha256": "ae50d493bbf791d0f592a523320564b8df5b4c6c9fb4b35e6cfd042ded77569b"
+    },
+    {
+      "path": "ci/boot-job.log",
+      "bytes": 87000,
+      "sha256": "f5bc391ab136d73cd89d515a605803bdd5bc04a756b69afab9af29502277682e"
+    },
+    {
+      "path": "ci/ci-observation.json",
+      "bytes": 26987,
+      "sha256": "497bd52722dbe01bbfd20a3aab2086452b9ce38b9015a70f7281a5f1a6cf6d7f"
+    },
+    {
+      "path": "ci/r03-job.log",
+      "bytes": 64917,
+      "sha256": "00c2ae0bfb9a448e2450ea599d0d064e8093b37a578057d0d346a86eba6cdca7"
+    },
+    {
+      "path": "ci/retained-job.log",
+      "bytes": 91795,
+      "sha256": "4384b92b4e9aea72ba7277d279fbca236baa13dbf5812ea8bc8cb862ca5add32"
+    },
+    {
+      "path": "host/isolated-r03-prepared-build.log",
+      "bytes": 16246,
+      "sha256": "ee9a2e3ed239228ada726c15321daa312a0187709c9bd367105e9ef25feb5619"
+    },
+    {
+      "path": "host/parallel-vendor-collision.log",
+      "bytes": 4430,
+      "sha256": "1dbec33d66de1d61b34bdd628940386ad05e22730560d25cf962a926a520bcc7"
+    },
+    {
+      "path": "host/validation.json",
+      "bytes": 809,
+      "sha256": "595cae9f183c1ae39d3d6abb0ba3a6769506b29844c366f6e7bfdb033df1f63b"
+    },
+    {
+      "path": "local/activate-interrupted-run/command.json",
+      "bytes": 112534,
+      "sha256": "499cc3d1b619cb9baba9ff51ae0862dfce534049347d30ccfbebe6ff69ad9415"
+    },
+    {
+      "path": "local/activate-interrupted-run/disk-after.img.gz",
+      "bytes": 268203,
+      "sha256": "31251c06fb067f119c49297fc688a73fbb5b1666f093f4d0250e87da02214d2e"
+    },
+    {
+      "path": "local/activate-interrupted-run/execution.json",
+      "bytes": 129438,
+      "sha256": "686e27226690572742eae4535fe7e918240b00c39c535f78daa640cc4dc4c6bd"
+    },
+    {
+      "path": "local/activate-interrupted-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/activate-interrupted-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/activate-interrupted-run/serial.log",
+      "bytes": 2240,
+      "sha256": "fc98911c8b47ffeeca269c11427b3b96d733327855516499ed478f6a14ad940f"
+    },
+    {
+      "path": "local/activate-interrupted-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/activate-restaged-run/command.json",
+      "bytes": 112505,
+      "sha256": "e1acf6df8e6acabe0953950e60af8cd7cb752733209aa3af27691312438e327c"
+    },
+    {
+      "path": "local/activate-restaged-run/disk-after.img.gz",
+      "bytes": 268197,
+      "sha256": "83b2aa86337ef4be249968a15393b7fce71bd9350145db265cf4b8e44e5f3543"
+    },
+    {
+      "path": "local/activate-restaged-run/execution.json",
+      "bytes": 129414,
+      "sha256": "7a6e14f255e236ef46f71fd833efce0c5a1696b3a50e124eddd04d213b07f27b"
+    },
+    {
+      "path": "local/activate-restaged-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/activate-restaged-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/activate-restaged-run/serial.log",
+      "bytes": 1402289,
+      "sha256": "4d6593afd42c13ee3f32d5ad6126aae076a5446b5501f95f894240140bab81de"
+    },
+    {
+      "path": "local/activate-restaged-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/activate-v2-run/command.json",
+      "bytes": 112465,
+      "sha256": "96770f4bd050a58d2c4b2ba553862a82625a95789ea0c64ef8e53d676c47b1f6"
+    },
+    {
+      "path": "local/activate-v2-run/disk-after.img.gz",
+      "bytes": 268203,
+      "sha256": "31251c06fb067f119c49297fc688a73fbb5b1666f093f4d0250e87da02214d2e"
+    },
+    {
+      "path": "local/activate-v2-run/execution.json",
+      "bytes": 129372,
+      "sha256": "4cb3d5678b61999b04702cfad1f8d26366c5a8028ed3518632e8f579d1be85c7"
+    },
+    {
+      "path": "local/activate-v2-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/activate-v2-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/activate-v2-run/serial.log",
+      "bytes": 1401832,
+      "sha256": "28932cd5f43e08a3b4fe9257ed1a1aade65860a3379e05c90ff6a88462e771b2"
+    },
+    {
+      "path": "local/activate-v2-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/after-activation-interruption-run/command.json",
+      "bytes": 112549,
+      "sha256": "f60590871d789e3b244f2b5dca19ff132a1ea8abe8fb4d662fe0e634cb4beac1"
+    },
+    {
+      "path": "local/after-activation-interruption-run/disk-after.img.gz",
+      "bytes": 268203,
+      "sha256": "31251c06fb067f119c49297fc688a73fbb5b1666f093f4d0250e87da02214d2e"
+    },
+    {
+      "path": "local/after-activation-interruption-run/execution.json",
+      "bytes": 129456,
+      "sha256": "db7523fc6e9cf9e3932f1f6112ec1613e64750a3bc2af4f8aa1db7d7555db06b"
+    },
+    {
+      "path": "local/after-activation-interruption-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/after-activation-interruption-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/after-activation-interruption-run/serial.log",
+      "bytes": 1411781,
+      "sha256": "a05f39b7d881faf1aedc32fb33386339fddaf135bed1dc1b9d95452da15ab20f"
+    },
+    {
+      "path": "local/after-activation-interruption-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/after-stage-interruption-run/command.json",
+      "bytes": 105721,
+      "sha256": "aa9a70d282e5d1f55c479fad2c4a043f4fd15a8c5ae9bf51b4c5e3cf258f765d"
+    },
+    {
+      "path": "local/after-stage-interruption-run/disk-after.img.gz",
+      "bytes": 95666,
+      "sha256": "c44f62564ccc32ea9aefce5a12b45946b31faf0d924cc7d596659425e89b0300"
+    },
+    {
+      "path": "local/after-stage-interruption-run/execution.json",
+      "bytes": 115824,
+      "sha256": "5023ee03b757344efe9182539e0bdf675610c6635f0f0bce77678db4a50dacec"
+    },
+    {
+      "path": "local/after-stage-interruption-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/after-stage-interruption-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/after-stage-interruption-run/serial.log",
+      "bytes": 285368,
+      "sha256": "5a64a1e8aa03b2846890220f97d932b36549548f14b86a3b9960c9f63d43f0a8"
+    },
+    {
+      "path": "local/after-stage-interruption-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bad-bootstrap-signature-run/command.json",
+      "bytes": 112514,
+      "sha256": "c3cc2f57978f1f746494a108c203407ead05d7152f594ecabcbe3d6f4fb14873"
+    },
+    {
+      "path": "local/bad-bootstrap-signature-run/disk-after.img.gz",
+      "bytes": 268203,
+      "sha256": "31251c06fb067f119c49297fc688a73fbb5b1666f093f4d0250e87da02214d2e"
+    },
+    {
+      "path": "local/bad-bootstrap-signature-run/execution.json",
+      "bytes": 129417,
+      "sha256": "41df1de61298db92a7ee8b443b9160e159694d0ce2973da19b6e5701e6685df1"
+    },
+    {
+      "path": "local/bad-bootstrap-signature-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bad-bootstrap-signature-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bad-bootstrap-signature-run/serial.log",
+      "bytes": 562,
+      "sha256": "c7998a4e598fb9b7f3818ad87347bed68247941fb662ed76f97995de8dffb9b5"
+    },
+    {
+      "path": "local/bad-bootstrap-signature-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bad-image-injection.json",
+      "bytes": 495,
+      "sha256": "83f96adc60ef1f80e93f321526acabf47c7eb73f479d823256f372a406b53cf9"
+    },
+    {
+      "path": "local/bad-pe-run/command.json",
+      "bytes": 112474,
+      "sha256": "611677474a2a4d4eb19df454be66fa04f7b26758a4c7726e9bb1c550f120ca97"
+    },
+    {
+      "path": "local/bad-pe-run/disk-after.img.gz",
+      "bytes": 268198,
+      "sha256": "2874241dd37cf56e9a7901101fc63aad93c94b94bcf9d9d7414462cac50c6dbb"
+    },
+    {
+      "path": "local/bad-pe-run/execution.json",
+      "bytes": 129381,
+      "sha256": "553c34b205d6a35234d6ee3390be54eb2ed8e9a630230f79905a06ac48c3bbf1"
+    },
+    {
+      "path": "local/bad-pe-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bad-pe-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bad-pe-run/serial.log",
+      "bytes": 1402429,
+      "sha256": "2f4a9c6ad632bf3f013745a6aac65f009f04baad56a782785ff24bcf625799a9"
+    },
+    {
+      "path": "local/bad-pe-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bad-signature-injection.json",
+      "bytes": 442,
+      "sha256": "71583dafb24121305af232a639863546b0f2aaa741d49123cb3c6267248d8cce"
+    },
+    {
+      "path": "local/bad-slot-image-run/command.json",
+      "bytes": 112499,
+      "sha256": "aa4addf5724298af4d9a6ec9117b6e248b06f6f5243aa23296545b94b53599e4"
+    },
+    {
+      "path": "local/bad-slot-image-run/disk-after.img.gz",
+      "bytes": 268202,
+      "sha256": "9d167e78bfcbfe7a95b7fcb539d28d884e63f4ac7bd83ed412f82a462e651dbd"
+    },
+    {
+      "path": "local/bad-slot-image-run/execution.json",
+      "bytes": 129403,
+      "sha256": "35191d4ddbebc3179c33012acaf31a9efb8ddb5f165decd162b05d7f111c513d"
+    },
+    {
+      "path": "local/bad-slot-image-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bad-slot-image-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bad-slot-image-run/serial.log",
+      "bytes": 1682,
+      "sha256": "27d5840cdaff5350290fbfa712b534446b841be145a3122d7085c50ccf5bd979"
+    },
+    {
+      "path": "local/bad-slot-image-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bad-slot-signature-run/command.json",
+      "bytes": 112519,
+      "sha256": "b4fb84b7fa2430a1b07b341daf43176faf70998dbde9046b14ad318e35863528"
+    },
+    {
+      "path": "local/bad-slot-signature-run/disk-after.img.gz",
+      "bytes": 268205,
+      "sha256": "f3d92a178809c27933e2f8caeec08d6a5edb76660d081fe357e50374a72665e5"
+    },
+    {
+      "path": "local/bad-slot-signature-run/execution.json",
+      "bytes": 129423,
+      "sha256": "093531c3e702b46109ac9ae66ac3d018abf601ce3c67e5c763bee3fbed2ce493"
+    },
+    {
+      "path": "local/bad-slot-signature-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bad-slot-signature-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bad-slot-signature-run/serial.log",
+      "bytes": 1679,
+      "sha256": "6bcbe62e7b616dd3e3aad5a5a5108e6ddafa286f68496762c713bb212849d0cf"
+    },
+    {
+      "path": "local/bad-slot-signature-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/bootstrap-signature-injection.json",
+      "bytes": 377,
+      "sha256": "1dc404517bd3b9bea3e0344b5d30ff0aab654cffa69b4c19644665c79d0c6b66"
+    },
+    {
+      "path": "local/build/boot-build.json",
+      "bytes": 89058,
+      "sha256": "168853f743028df97cd9ab841f8d03bbd669006d2758db5b172edb41d94e327e"
+    },
+    {
+      "path": "local/build/boot.img",
+      "bytes": 16777216,
+      "sha256": "54cb36194bb13c4f2adbbc8a47825cdc72b8c0ec4fcaa3fd59eeecba4ea0f37d"
+    },
+    {
+      "path": "local/build/kernel1.sig",
+      "bytes": 192,
+      "sha256": "505c4d6e0ca32abd3efac41dcd66252ac7e503d18d199a91357e5cd9922ee07c"
+    },
+    {
+      "path": "local/build/kernel1/BOOTX64.EFI",
+      "bytes": 293888,
+      "sha256": "a9c3b842d0ed5d6818ec90a6f8a6a654021b2b23cde3f935c4520a4e97fa68bb"
+    },
+    {
+      "path": "local/build/kernel1/build.json",
+      "bytes": 22217,
+      "sha256": "7caeba9f35cec226a11885ddb9531a29ff50ec5aac8d6df025b3af1772caa02d"
+    },
+    {
+      "path": "local/build/kernel1/licenses/COPYRIGHT-library.html",
+      "bytes": 398128,
+      "sha256": "3aa41caccecaeddad6fcf2f36ce14146ab7baae57064b05b12ecc6b52d5e917f"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/block-buffer-0.10.4/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/block-buffer-0.10.4/LICENSE-MIT",
+      "bytes": 1082,
+      "sha256": "d5c22aa3118d240e877ad41c5d9fa232f9c77d757d4aac0c2f943afc0a95e0ef"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/cfg-if-1.0.5/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/cfg-if-1.0.5/LICENSE-MIT",
+      "bytes": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/cpufeatures-0.2.17/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/cpufeatures-0.2.17/LICENSE-MIT",
+      "bytes": 1082,
+      "sha256": "ae9baa7beea910273c2f384c2a6b721fb7bd02bda3436074a1072e4ee689f985"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/crypto-common-0.1.7/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/crypto-common-0.1.7/LICENSE-MIT",
+      "bytes": 1065,
+      "sha256": "3521672491a3479422d5fe1aca6645dd2984090f85da6e5205abfb18fb7a6897"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/curve25519-dalek-4.1.3/LICENSE",
+      "bytes": 3362,
+      "sha256": "cca0bd3c4fcdba74145ef9d49c62337e2c9fbf9368288f11d0547f1b0273219f"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/curve25519-dalek-derive-0.1.1/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/curve25519-dalek-derive-0.1.1/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/digest-0.10.7/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/digest-0.10.7/LICENSE-MIT",
+      "bytes": 1057,
+      "sha256": "9e0dfd2dd4173a530e238cb6adb37aa78c34c6bc7444e0e10c1ab5d8881f63ba"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/ed25519-2.2.3/LICENSE-APACHE",
+      "bytes": 10846,
+      "sha256": "78779d420019e6b4630376af8e86b6b335ee8a2f89ede6e0411e0469a326aaa4"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/ed25519-2.2.3/LICENSE-MIT",
+      "bytes": 1070,
+      "sha256": "b3470648aff02beb36d7a53240fc9260ed80ed93bd43bace6b67d7ef7336ee33"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/ed25519-dalek-2.2.0/LICENSE",
+      "bytes": 1497,
+      "sha256": "7a313964a6e050794d2ad57f4863c11f6bbe055c0ae6ce2cf3b9fc45150bada3"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/fiat-crypto-0.2.9/LICENSE-APACHE",
+      "bytes": 638,
+      "sha256": "9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/fiat-crypto-0.2.9/LICENSE-BSD-1",
+      "bytes": 1153,
+      "sha256": "0c1240e29b4a2c528bcc3ccc38a98b1dba5e3e6b465da910208935f082e2ced6"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/fiat-crypto-0.2.9/LICENSE-MIT",
+      "bytes": 1119,
+      "sha256": "0034712d5e97a4f5b900a160a5c19d582b740d8e0638b4e44fd07e7b492dcd13"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/generic-array-0.14.7/LICENSE",
+      "bytes": 1107,
+      "sha256": "c09aae9d3c77b531f56351a9947bc7446511d6b025b3255312d3e3442a9a7583"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/libc-0.2.191/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/libc-0.2.191/LICENSE-MIT",
+      "bytes": 1066,
+      "sha256": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/proc-macro2-1.0.107/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/proc-macro2-1.0.107/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/quote-1.0.47/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/quote-1.0.47/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/rustc_version-0.4.1/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/rustc_version-0.4.1/LICENSE-MIT",
+      "bytes": 1071,
+      "sha256": "c9a75f18b9ab2927829a208fc6aa2cf4e63b8420887ba29cdb265d6619ae82d5"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/semver-1.0.28/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/semver-1.0.28/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/sha2-0.10.9/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/sha2-0.10.9/LICENSE-MIT",
+      "bytes": 1138,
+      "sha256": "b4eb00df6e2a4d22518fcaa6a2b4646f249b3a3c9814509b22bd2091f1392ff1"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/signature-2.2.0/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/signature-2.2.0/LICENSE-MIT",
+      "bytes": 1070,
+      "sha256": "b3470648aff02beb36d7a53240fc9260ed80ed93bd43bace6b67d7ef7336ee33"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/subtle-2.6.1/LICENSE",
+      "bytes": 1582,
+      "sha256": "d1fc1bc0d155df60b2e7705b6b2ae02a05c96f948e1cec6e2fb86360b09f346b"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/syn-2.0.119/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/syn-2.0.119/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/typenum-1.20.1/LICENSE",
+      "bytes": 17,
+      "sha256": "db11fec9946737df39ca3898d9cd8c10ec6f6c3a884a6802b0ad0b81b4e8f23a"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/typenum-1.20.1/LICENSE-APACHE",
+      "bytes": 10835,
+      "sha256": "516b24e051bf5630880ebbd55c40a25ce9552ebaf8970a53e8976eb70e522406"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/typenum-1.20.1/LICENSE-MIT",
+      "bytes": 1083,
+      "sha256": "a825bd853ab71619a4923d7b4311221427848070ff44d990da39b0b274c1683f"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/unicode-ident-1.0.27/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/unicode-ident-1.0.27/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/unicode-ident-1.0.27/LICENSE-UNICODE",
+      "bytes": 1995,
+      "sha256": "f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/version_check-0.9.5/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/version_check-0.9.5/LICENSE-MIT",
+      "bytes": 1085,
+      "sha256": "b7e650f3fce5c53249d1cdc608b54df156a97edd636cf9d23498d0cfe7aec63e"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/zeroize-1.9.2/LICENSE-APACHE",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "local/build/kernel1/licenses/r03/zeroize-1.9.2/LICENSE-MIT",
+      "bytes": 1082,
+      "sha256": "8c7516d4b27b1e495be5e38b612298b63de48d05f49cdac94f70f3cd70f8864b"
+    },
+    {
+      "path": "local/build/kernel1/phikernel.img",
+      "bytes": 16777216,
+      "sha256": "da9f9d1d1971b8f5db7b1cfab836d9e8b1bc5cfcda3891c28c40e4282485bc4a"
+    },
+    {
+      "path": "local/build/kernel1/sbom.json",
+      "bytes": 20928,
+      "sha256": "91444a270064e21b04c359851a46fd408aba7a921cc38b27786d9f119e5e3525"
+    },
+    {
+      "path": "local/build/kernel1/services/application1.elf",
+      "bytes": 4872,
+      "sha256": "157b122820a42def75f28729624019cf81dd8c66d2f39f8439444a066ec09e2d"
+    },
+    {
+      "path": "local/build/kernel1/services/application1.manifest",
+      "bytes": 192,
+      "sha256": "c3b00b6e7bcda8e4e755e24a0d5c712d167a122ee931a069554fc61cacd4b0a3"
+    },
+    {
+      "path": "local/build/kernel1/services/application2.elf",
+      "bytes": 4896,
+      "sha256": "4b983a1f154c028033e84d2a9b9c71ed85c5a25fbbd100b9c03eab26caf5c878"
+    },
+    {
+      "path": "local/build/kernel1/services/application2.manifest",
+      "bytes": 192,
+      "sha256": "045e0d243192f9be3d106876d0965ef45e3fdf278a48fd3546ded6fc58c664d4"
+    },
+    {
+      "path": "local/build/kernel1/services/client.elf",
+      "bytes": 38824,
+      "sha256": "f54cc7400cbe06ee54e2840f85927af67ef692506e757f2873d53f7a28242c72"
+    },
+    {
+      "path": "local/build/kernel1/services/client.manifest",
+      "bytes": 192,
+      "sha256": "9b7960e5a2bbc213376dcff489aa8fc4ce38a540c6072cf9f8f762669606e323"
+    },
+    {
+      "path": "local/build/kernel1/services/compute.elf",
+      "bytes": 13360,
+      "sha256": "2fab48dd640e2ffc72c746900952396c346c378820a2017adbeb0b944f74bd73"
+    },
+    {
+      "path": "local/build/kernel1/services/compute.manifest",
+      "bytes": 192,
+      "sha256": "6f5cb34db63b5b7159be34f8d23ddc492d1cf199761542733011ba355a04702e"
+    },
+    {
+      "path": "local/build/kernel1/services/driver-capabilities.json",
+      "bytes": 572,
+      "sha256": "98c1221e6e74d9b408e841b9ac6e5d6ab4ff3a18664ed62face3fdb4caa78e91"
+    },
+    {
+      "path": "local/build/kernel1/services/driver.elf",
+      "bytes": 13464,
+      "sha256": "9e45ae56cf2ac0821de1a03e5465c58a0015803c4cad610e820c04b233f5c7b5"
+    },
+    {
+      "path": "local/build/kernel1/services/driver.manifest",
+      "bytes": 192,
+      "sha256": "dceb2905ba733bae64566bde7d77bcd4356028b9128fa6ad5865e1c6b4fffe74"
+    },
+    {
+      "path": "local/build/kernel1/services/hardwareprobe.elf",
+      "bytes": 13360,
+      "sha256": "2fab48dd640e2ffc72c746900952396c346c378820a2017adbeb0b944f74bd73"
+    },
+    {
+      "path": "local/build/kernel1/services/hardwareprobe.manifest",
+      "bytes": 192,
+      "sha256": "565a88e849ea761ddb021b7db64899069ccab0e6e7972e3f8a54c9eac44e74a0"
+    },
+    {
+      "path": "local/build/kernel1/services/installer.elf",
+      "bytes": 66096,
+      "sha256": "d12207a0ebfebb6601d592da05ccb4e64436142be8f91d121555ccfd4a7ec4b5"
+    },
+    {
+      "path": "local/build/kernel1/services/installer.manifest",
+      "bytes": 192,
+      "sha256": "39c21e698fcb9ec86d949ff9def4cd6374c3f58acaa227138e302648fa9ef946"
+    },
+    {
+      "path": "local/build/kernel1/services/probe.elf",
+      "bytes": 13360,
+      "sha256": "2fab48dd640e2ffc72c746900952396c346c378820a2017adbeb0b944f74bd73"
+    },
+    {
+      "path": "local/build/kernel1/services/probe.manifest",
+      "bytes": 192,
+      "sha256": "4c7ccddade7858d1c0ac9ad648a7388439d4c930d630b37829c231b1afc15f48"
+    },
+    {
+      "path": "local/build/kernel1/services/services.json",
+      "bytes": 5554,
+      "sha256": "4a5f91eff97c9b2b9f92998808af32dc0f79c1e312873d6304fe0879c546a778"
+    },
+    {
+      "path": "local/build/kernel1/services/storage.elf",
+      "bytes": 39520,
+      "sha256": "95bbc211e4444f6379bbeabe9596a7b30da8f4c6164b567f2c65b69d8d6112cb"
+    },
+    {
+      "path": "local/build/kernel1/services/storage.manifest",
+      "bytes": 192,
+      "sha256": "ef5462f334c849ccf1312f2ebd68b23d35a428bc965ac65e2c9a301103ca3d3e"
+    },
+    {
+      "path": "local/build/kernel2.sig",
+      "bytes": 192,
+      "sha256": "28ca9e5df4c1f0c17d663f2cb80323c4ac26b28355b4bb0f1c51b1cd9588c0cb"
+    },
+    {
+      "path": "local/build/kernel2/BOOTX64.EFI",
+      "bytes": 293888,
+      "sha256": "4a196aeba880a4bb78848767a9ecf2f7c9bffa3b23a60af38be53cd3126834b1"
+    },
+    {
+      "path": "local/build/kernel2/build.json",
+      "bytes": 22217,
+      "sha256": "45077a70c93148aa2edb824ddc3fdbd9d11e21d1249e3e41b3c935bc1a28f8bc"
+    },
+    {
+      "path": "local/build/kernel2/licenses/COPYRIGHT-library.html",
+      "bytes": 398128,
+      "sha256": "3aa41caccecaeddad6fcf2f36ce14146ab7baae57064b05b12ecc6b52d5e917f"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/block-buffer-0.10.4/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/block-buffer-0.10.4/LICENSE-MIT",
+      "bytes": 1082,
+      "sha256": "d5c22aa3118d240e877ad41c5d9fa232f9c77d757d4aac0c2f943afc0a95e0ef"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/cfg-if-1.0.5/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/cfg-if-1.0.5/LICENSE-MIT",
+      "bytes": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/cpufeatures-0.2.17/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/cpufeatures-0.2.17/LICENSE-MIT",
+      "bytes": 1082,
+      "sha256": "ae9baa7beea910273c2f384c2a6b721fb7bd02bda3436074a1072e4ee689f985"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/crypto-common-0.1.7/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/crypto-common-0.1.7/LICENSE-MIT",
+      "bytes": 1065,
+      "sha256": "3521672491a3479422d5fe1aca6645dd2984090f85da6e5205abfb18fb7a6897"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/curve25519-dalek-4.1.3/LICENSE",
+      "bytes": 3362,
+      "sha256": "cca0bd3c4fcdba74145ef9d49c62337e2c9fbf9368288f11d0547f1b0273219f"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/curve25519-dalek-derive-0.1.1/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/curve25519-dalek-derive-0.1.1/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/digest-0.10.7/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/digest-0.10.7/LICENSE-MIT",
+      "bytes": 1057,
+      "sha256": "9e0dfd2dd4173a530e238cb6adb37aa78c34c6bc7444e0e10c1ab5d8881f63ba"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/ed25519-2.2.3/LICENSE-APACHE",
+      "bytes": 10846,
+      "sha256": "78779d420019e6b4630376af8e86b6b335ee8a2f89ede6e0411e0469a326aaa4"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/ed25519-2.2.3/LICENSE-MIT",
+      "bytes": 1070,
+      "sha256": "b3470648aff02beb36d7a53240fc9260ed80ed93bd43bace6b67d7ef7336ee33"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/ed25519-dalek-2.2.0/LICENSE",
+      "bytes": 1497,
+      "sha256": "7a313964a6e050794d2ad57f4863c11f6bbe055c0ae6ce2cf3b9fc45150bada3"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/fiat-crypto-0.2.9/LICENSE-APACHE",
+      "bytes": 638,
+      "sha256": "9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/fiat-crypto-0.2.9/LICENSE-BSD-1",
+      "bytes": 1153,
+      "sha256": "0c1240e29b4a2c528bcc3ccc38a98b1dba5e3e6b465da910208935f082e2ced6"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/fiat-crypto-0.2.9/LICENSE-MIT",
+      "bytes": 1119,
+      "sha256": "0034712d5e97a4f5b900a160a5c19d582b740d8e0638b4e44fd07e7b492dcd13"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/generic-array-0.14.7/LICENSE",
+      "bytes": 1107,
+      "sha256": "c09aae9d3c77b531f56351a9947bc7446511d6b025b3255312d3e3442a9a7583"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/libc-0.2.191/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/libc-0.2.191/LICENSE-MIT",
+      "bytes": 1066,
+      "sha256": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/proc-macro2-1.0.107/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/proc-macro2-1.0.107/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/quote-1.0.47/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/quote-1.0.47/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/rustc_version-0.4.1/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/rustc_version-0.4.1/LICENSE-MIT",
+      "bytes": 1071,
+      "sha256": "c9a75f18b9ab2927829a208fc6aa2cf4e63b8420887ba29cdb265d6619ae82d5"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/semver-1.0.28/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/semver-1.0.28/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/sha2-0.10.9/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/sha2-0.10.9/LICENSE-MIT",
+      "bytes": 1138,
+      "sha256": "b4eb00df6e2a4d22518fcaa6a2b4646f249b3a3c9814509b22bd2091f1392ff1"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/signature-2.2.0/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/signature-2.2.0/LICENSE-MIT",
+      "bytes": 1070,
+      "sha256": "b3470648aff02beb36d7a53240fc9260ed80ed93bd43bace6b67d7ef7336ee33"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/subtle-2.6.1/LICENSE",
+      "bytes": 1582,
+      "sha256": "d1fc1bc0d155df60b2e7705b6b2ae02a05c96f948e1cec6e2fb86360b09f346b"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/syn-2.0.119/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/syn-2.0.119/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/typenum-1.20.1/LICENSE",
+      "bytes": 17,
+      "sha256": "db11fec9946737df39ca3898d9cd8c10ec6f6c3a884a6802b0ad0b81b4e8f23a"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/typenum-1.20.1/LICENSE-APACHE",
+      "bytes": 10835,
+      "sha256": "516b24e051bf5630880ebbd55c40a25ce9552ebaf8970a53e8976eb70e522406"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/typenum-1.20.1/LICENSE-MIT",
+      "bytes": 1083,
+      "sha256": "a825bd853ab71619a4923d7b4311221427848070ff44d990da39b0b274c1683f"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/unicode-ident-1.0.27/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/unicode-ident-1.0.27/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/unicode-ident-1.0.27/LICENSE-UNICODE",
+      "bytes": 1995,
+      "sha256": "f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/version_check-0.9.5/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/version_check-0.9.5/LICENSE-MIT",
+      "bytes": 1085,
+      "sha256": "b7e650f3fce5c53249d1cdc608b54df156a97edd636cf9d23498d0cfe7aec63e"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/zeroize-1.9.2/LICENSE-APACHE",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "local/build/kernel2/licenses/r03/zeroize-1.9.2/LICENSE-MIT",
+      "bytes": 1082,
+      "sha256": "8c7516d4b27b1e495be5e38b612298b63de48d05f49cdac94f70f3cd70f8864b"
+    },
+    {
+      "path": "local/build/kernel2/phikernel.img",
+      "bytes": 16777216,
+      "sha256": "13a4c944597c3f024be8e0e5db89dd8b1bf1f4a8f174408e684a75b0bcbd5d80"
+    },
+    {
+      "path": "local/build/kernel2/sbom.json",
+      "bytes": 20928,
+      "sha256": "3040820ddc6a911dec31e0e2e7fdbe057c6001656c38a89f735c099fe33fbd1b"
+    },
+    {
+      "path": "local/build/kernel2/services/application1.elf",
+      "bytes": 4872,
+      "sha256": "157b122820a42def75f28729624019cf81dd8c66d2f39f8439444a066ec09e2d"
+    },
+    {
+      "path": "local/build/kernel2/services/application1.manifest",
+      "bytes": 192,
+      "sha256": "c3b00b6e7bcda8e4e755e24a0d5c712d167a122ee931a069554fc61cacd4b0a3"
+    },
+    {
+      "path": "local/build/kernel2/services/application2.elf",
+      "bytes": 4896,
+      "sha256": "4b983a1f154c028033e84d2a9b9c71ed85c5a25fbbd100b9c03eab26caf5c878"
+    },
+    {
+      "path": "local/build/kernel2/services/application2.manifest",
+      "bytes": 192,
+      "sha256": "045e0d243192f9be3d106876d0965ef45e3fdf278a48fd3546ded6fc58c664d4"
+    },
+    {
+      "path": "local/build/kernel2/services/client.elf",
+      "bytes": 38824,
+      "sha256": "f54cc7400cbe06ee54e2840f85927af67ef692506e757f2873d53f7a28242c72"
+    },
+    {
+      "path": "local/build/kernel2/services/client.manifest",
+      "bytes": 192,
+      "sha256": "9b7960e5a2bbc213376dcff489aa8fc4ce38a540c6072cf9f8f762669606e323"
+    },
+    {
+      "path": "local/build/kernel2/services/compute.elf",
+      "bytes": 13360,
+      "sha256": "2fab48dd640e2ffc72c746900952396c346c378820a2017adbeb0b944f74bd73"
+    },
+    {
+      "path": "local/build/kernel2/services/compute.manifest",
+      "bytes": 192,
+      "sha256": "6f5cb34db63b5b7159be34f8d23ddc492d1cf199761542733011ba355a04702e"
+    },
+    {
+      "path": "local/build/kernel2/services/driver-capabilities.json",
+      "bytes": 572,
+      "sha256": "98c1221e6e74d9b408e841b9ac6e5d6ab4ff3a18664ed62face3fdb4caa78e91"
+    },
+    {
+      "path": "local/build/kernel2/services/driver.elf",
+      "bytes": 13464,
+      "sha256": "9e45ae56cf2ac0821de1a03e5465c58a0015803c4cad610e820c04b233f5c7b5"
+    },
+    {
+      "path": "local/build/kernel2/services/driver.manifest",
+      "bytes": 192,
+      "sha256": "dceb2905ba733bae64566bde7d77bcd4356028b9128fa6ad5865e1c6b4fffe74"
+    },
+    {
+      "path": "local/build/kernel2/services/hardwareprobe.elf",
+      "bytes": 13360,
+      "sha256": "2fab48dd640e2ffc72c746900952396c346c378820a2017adbeb0b944f74bd73"
+    },
+    {
+      "path": "local/build/kernel2/services/hardwareprobe.manifest",
+      "bytes": 192,
+      "sha256": "565a88e849ea761ddb021b7db64899069ccab0e6e7972e3f8a54c9eac44e74a0"
+    },
+    {
+      "path": "local/build/kernel2/services/installer.elf",
+      "bytes": 66096,
+      "sha256": "d12207a0ebfebb6601d592da05ccb4e64436142be8f91d121555ccfd4a7ec4b5"
+    },
+    {
+      "path": "local/build/kernel2/services/installer.manifest",
+      "bytes": 192,
+      "sha256": "39c21e698fcb9ec86d949ff9def4cd6374c3f58acaa227138e302648fa9ef946"
+    },
+    {
+      "path": "local/build/kernel2/services/probe.elf",
+      "bytes": 13360,
+      "sha256": "2fab48dd640e2ffc72c746900952396c346c378820a2017adbeb0b944f74bd73"
+    },
+    {
+      "path": "local/build/kernel2/services/probe.manifest",
+      "bytes": 192,
+      "sha256": "4c7ccddade7858d1c0ac9ad648a7388439d4c930d630b37829c231b1afc15f48"
+    },
+    {
+      "path": "local/build/kernel2/services/services.json",
+      "bytes": 5554,
+      "sha256": "f26655b4065c4604f2cd9c4b3d3e5aa045918bde190edb1402636f4df0dc5a26"
+    },
+    {
+      "path": "local/build/kernel2/services/storage.elf",
+      "bytes": 39520,
+      "sha256": "95bbc211e4444f6379bbeabe9596a7b30da8f4c6164b567f2c65b69d8d6112cb"
+    },
+    {
+      "path": "local/build/kernel2/services/storage.manifest",
+      "bytes": 192,
+      "sha256": "ef5462f334c849ccf1312f2ebd68b23d35a428bc965ac65e2c9a301103ca3d3e"
+    },
+    {
+      "path": "local/build/licenses/COPYRIGHT-library.html",
+      "bytes": 398128,
+      "sha256": "3aa41caccecaeddad6fcf2f36ce14146ab7baae57064b05b12ecc6b52d5e917f"
+    },
+    {
+      "path": "local/build/licenses/r03/block-buffer-0.10.4/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/licenses/r03/block-buffer-0.10.4/LICENSE-MIT",
+      "bytes": 1082,
+      "sha256": "d5c22aa3118d240e877ad41c5d9fa232f9c77d757d4aac0c2f943afc0a95e0ef"
+    },
+    {
+      "path": "local/build/licenses/r03/cfg-if-1.0.5/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/licenses/r03/cfg-if-1.0.5/LICENSE-MIT",
+      "bytes": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "path": "local/build/licenses/r03/cpufeatures-0.2.17/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/licenses/r03/cpufeatures-0.2.17/LICENSE-MIT",
+      "bytes": 1082,
+      "sha256": "ae9baa7beea910273c2f384c2a6b721fb7bd02bda3436074a1072e4ee689f985"
+    },
+    {
+      "path": "local/build/licenses/r03/crypto-common-0.1.7/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/licenses/r03/crypto-common-0.1.7/LICENSE-MIT",
+      "bytes": 1065,
+      "sha256": "3521672491a3479422d5fe1aca6645dd2984090f85da6e5205abfb18fb7a6897"
+    },
+    {
+      "path": "local/build/licenses/r03/curve25519-dalek-4.1.3/LICENSE",
+      "bytes": 3362,
+      "sha256": "cca0bd3c4fcdba74145ef9d49c62337e2c9fbf9368288f11d0547f1b0273219f"
+    },
+    {
+      "path": "local/build/licenses/r03/curve25519-dalek-derive-0.1.1/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/licenses/r03/curve25519-dalek-derive-0.1.1/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/licenses/r03/digest-0.10.7/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/licenses/r03/digest-0.10.7/LICENSE-MIT",
+      "bytes": 1057,
+      "sha256": "9e0dfd2dd4173a530e238cb6adb37aa78c34c6bc7444e0e10c1ab5d8881f63ba"
+    },
+    {
+      "path": "local/build/licenses/r03/ed25519-2.2.3/LICENSE-APACHE",
+      "bytes": 10846,
+      "sha256": "78779d420019e6b4630376af8e86b6b335ee8a2f89ede6e0411e0469a326aaa4"
+    },
+    {
+      "path": "local/build/licenses/r03/ed25519-2.2.3/LICENSE-MIT",
+      "bytes": 1070,
+      "sha256": "b3470648aff02beb36d7a53240fc9260ed80ed93bd43bace6b67d7ef7336ee33"
+    },
+    {
+      "path": "local/build/licenses/r03/ed25519-dalek-2.2.0/LICENSE",
+      "bytes": 1497,
+      "sha256": "7a313964a6e050794d2ad57f4863c11f6bbe055c0ae6ce2cf3b9fc45150bada3"
+    },
+    {
+      "path": "local/build/licenses/r03/fiat-crypto-0.2.9/LICENSE-APACHE",
+      "bytes": 638,
+      "sha256": "9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f"
+    },
+    {
+      "path": "local/build/licenses/r03/fiat-crypto-0.2.9/LICENSE-BSD-1",
+      "bytes": 1153,
+      "sha256": "0c1240e29b4a2c528bcc3ccc38a98b1dba5e3e6b465da910208935f082e2ced6"
+    },
+    {
+      "path": "local/build/licenses/r03/fiat-crypto-0.2.9/LICENSE-MIT",
+      "bytes": 1119,
+      "sha256": "0034712d5e97a4f5b900a160a5c19d582b740d8e0638b4e44fd07e7b492dcd13"
+    },
+    {
+      "path": "local/build/licenses/r03/generic-array-0.14.7/LICENSE",
+      "bytes": 1107,
+      "sha256": "c09aae9d3c77b531f56351a9947bc7446511d6b025b3255312d3e3442a9a7583"
+    },
+    {
+      "path": "local/build/licenses/r03/libc-0.2.191/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/licenses/r03/libc-0.2.191/LICENSE-MIT",
+      "bytes": 1066,
+      "sha256": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e"
+    },
+    {
+      "path": "local/build/licenses/r03/proc-macro2-1.0.107/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/licenses/r03/proc-macro2-1.0.107/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/licenses/r03/quote-1.0.47/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/licenses/r03/quote-1.0.47/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/licenses/r03/rustc_version-0.4.1/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/licenses/r03/rustc_version-0.4.1/LICENSE-MIT",
+      "bytes": 1071,
+      "sha256": "c9a75f18b9ab2927829a208fc6aa2cf4e63b8420887ba29cdb265d6619ae82d5"
+    },
+    {
+      "path": "local/build/licenses/r03/semver-1.0.28/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/licenses/r03/semver-1.0.28/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/licenses/r03/sha2-0.10.9/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/licenses/r03/sha2-0.10.9/LICENSE-MIT",
+      "bytes": 1138,
+      "sha256": "b4eb00df6e2a4d22518fcaa6a2b4646f249b3a3c9814509b22bd2091f1392ff1"
+    },
+    {
+      "path": "local/build/licenses/r03/signature-2.2.0/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/licenses/r03/signature-2.2.0/LICENSE-MIT",
+      "bytes": 1070,
+      "sha256": "b3470648aff02beb36d7a53240fc9260ed80ed93bd43bace6b67d7ef7336ee33"
+    },
+    {
+      "path": "local/build/licenses/r03/subtle-2.6.1/LICENSE",
+      "bytes": 1582,
+      "sha256": "d1fc1bc0d155df60b2e7705b6b2ae02a05c96f948e1cec6e2fb86360b09f346b"
+    },
+    {
+      "path": "local/build/licenses/r03/syn-2.0.119/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/licenses/r03/syn-2.0.119/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/licenses/r03/typenum-1.20.1/LICENSE",
+      "bytes": 17,
+      "sha256": "db11fec9946737df39ca3898d9cd8c10ec6f6c3a884a6802b0ad0b81b4e8f23a"
+    },
+    {
+      "path": "local/build/licenses/r03/typenum-1.20.1/LICENSE-APACHE",
+      "bytes": 10835,
+      "sha256": "516b24e051bf5630880ebbd55c40a25ce9552ebaf8970a53e8976eb70e522406"
+    },
+    {
+      "path": "local/build/licenses/r03/typenum-1.20.1/LICENSE-MIT",
+      "bytes": 1083,
+      "sha256": "a825bd853ab71619a4923d7b4311221427848070ff44d990da39b0b274c1683f"
+    },
+    {
+      "path": "local/build/licenses/r03/unicode-ident-1.0.27/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/licenses/r03/unicode-ident-1.0.27/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/licenses/r03/unicode-ident-1.0.27/LICENSE-UNICODE",
+      "bytes": 1995,
+      "sha256": "f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1"
+    },
+    {
+      "path": "local/build/licenses/r03/version_check-0.9.5/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/licenses/r03/version_check-0.9.5/LICENSE-MIT",
+      "bytes": 1085,
+      "sha256": "b7e650f3fce5c53249d1cdc608b54df156a97edd636cf9d23498d0cfe7aec63e"
+    },
+    {
+      "path": "local/build/licenses/r03/zeroize-1.9.2/LICENSE-APACHE",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "local/build/licenses/r03/zeroize-1.9.2/LICENSE-MIT",
+      "bytes": 1082,
+      "sha256": "8c7516d4b27b1e495be5e38b612298b63de48d05f49cdac94f70f3cd70f8864b"
+    },
+    {
+      "path": "local/build/loader.efi",
+      "bytes": 76800,
+      "sha256": "2c3fd302736ff96d3de0e5e0c5cfcb9547e4dff820ecc0b3b04eb29f815f0f93"
+    },
+    {
+      "path": "local/build/recovery-boot.img",
+      "bytes": 16777216,
+      "sha256": "852c92be9e7eb4076d2bef902c78de3ff1d184fb4eaae13aeb131d70d43045be"
+    },
+    {
+      "path": "local/build/recovery.sig",
+      "bytes": 192,
+      "sha256": "39a7d2540519144c93aa0018693a4fc4a2ca2e89a576fc5ca3970392e65ca801"
+    },
+    {
+      "path": "local/build/recovery/BOOTX64.EFI",
+      "bytes": 293376,
+      "sha256": "19c24ef6dbf22b69bd0b58efacb56578963b613b09037b6c74d3b993b2c85320"
+    },
+    {
+      "path": "local/build/recovery/build.json",
+      "bytes": 22221,
+      "sha256": "1d9d62097d2cb95131ba2649383d9a043afd7c44b9e2509358a941441668f96f"
+    },
+    {
+      "path": "local/build/recovery/licenses/COPYRIGHT-library.html",
+      "bytes": 398128,
+      "sha256": "3aa41caccecaeddad6fcf2f36ce14146ab7baae57064b05b12ecc6b52d5e917f"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/block-buffer-0.10.4/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/block-buffer-0.10.4/LICENSE-MIT",
+      "bytes": 1082,
+      "sha256": "d5c22aa3118d240e877ad41c5d9fa232f9c77d757d4aac0c2f943afc0a95e0ef"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/cfg-if-1.0.5/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/cfg-if-1.0.5/LICENSE-MIT",
+      "bytes": 1057,
+      "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/cpufeatures-0.2.17/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/cpufeatures-0.2.17/LICENSE-MIT",
+      "bytes": 1082,
+      "sha256": "ae9baa7beea910273c2f384c2a6b721fb7bd02bda3436074a1072e4ee689f985"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/crypto-common-0.1.7/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/crypto-common-0.1.7/LICENSE-MIT",
+      "bytes": 1065,
+      "sha256": "3521672491a3479422d5fe1aca6645dd2984090f85da6e5205abfb18fb7a6897"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/curve25519-dalek-4.1.3/LICENSE",
+      "bytes": 3362,
+      "sha256": "cca0bd3c4fcdba74145ef9d49c62337e2c9fbf9368288f11d0547f1b0273219f"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/curve25519-dalek-derive-0.1.1/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/curve25519-dalek-derive-0.1.1/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/digest-0.10.7/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/digest-0.10.7/LICENSE-MIT",
+      "bytes": 1057,
+      "sha256": "9e0dfd2dd4173a530e238cb6adb37aa78c34c6bc7444e0e10c1ab5d8881f63ba"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/ed25519-2.2.3/LICENSE-APACHE",
+      "bytes": 10846,
+      "sha256": "78779d420019e6b4630376af8e86b6b335ee8a2f89ede6e0411e0469a326aaa4"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/ed25519-2.2.3/LICENSE-MIT",
+      "bytes": 1070,
+      "sha256": "b3470648aff02beb36d7a53240fc9260ed80ed93bd43bace6b67d7ef7336ee33"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/ed25519-dalek-2.2.0/LICENSE",
+      "bytes": 1497,
+      "sha256": "7a313964a6e050794d2ad57f4863c11f6bbe055c0ae6ce2cf3b9fc45150bada3"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/fiat-crypto-0.2.9/LICENSE-APACHE",
+      "bytes": 638,
+      "sha256": "9eacbcb81be660840c714a560a9d65ba07913db98dd4baf969f78dd499fdd60f"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/fiat-crypto-0.2.9/LICENSE-BSD-1",
+      "bytes": 1153,
+      "sha256": "0c1240e29b4a2c528bcc3ccc38a98b1dba5e3e6b465da910208935f082e2ced6"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/fiat-crypto-0.2.9/LICENSE-MIT",
+      "bytes": 1119,
+      "sha256": "0034712d5e97a4f5b900a160a5c19d582b740d8e0638b4e44fd07e7b492dcd13"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/generic-array-0.14.7/LICENSE",
+      "bytes": 1107,
+      "sha256": "c09aae9d3c77b531f56351a9947bc7446511d6b025b3255312d3e3442a9a7583"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/libc-0.2.191/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/libc-0.2.191/LICENSE-MIT",
+      "bytes": 1066,
+      "sha256": "123a331b5dbf04c30097fa43b8f858bc85df671fe776de498d01f3d6b7c1f69e"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/proc-macro2-1.0.107/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/proc-macro2-1.0.107/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/quote-1.0.47/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/quote-1.0.47/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/rustc_version-0.4.1/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/rustc_version-0.4.1/LICENSE-MIT",
+      "bytes": 1071,
+      "sha256": "c9a75f18b9ab2927829a208fc6aa2cf4e63b8420887ba29cdb265d6619ae82d5"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/semver-1.0.28/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/semver-1.0.28/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/sha2-0.10.9/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/sha2-0.10.9/LICENSE-MIT",
+      "bytes": 1138,
+      "sha256": "b4eb00df6e2a4d22518fcaa6a2b4646f249b3a3c9814509b22bd2091f1392ff1"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/signature-2.2.0/LICENSE-APACHE",
+      "bytes": 10849,
+      "sha256": "a9040321c3712d8fd0b09cf52b17445de04a23a10165049ae187cd39e5c86be5"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/signature-2.2.0/LICENSE-MIT",
+      "bytes": 1070,
+      "sha256": "b3470648aff02beb36d7a53240fc9260ed80ed93bd43bace6b67d7ef7336ee33"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/subtle-2.6.1/LICENSE",
+      "bytes": 1582,
+      "sha256": "d1fc1bc0d155df60b2e7705b6b2ae02a05c96f948e1cec6e2fb86360b09f346b"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/syn-2.0.119/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/syn-2.0.119/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/typenum-1.20.1/LICENSE",
+      "bytes": 17,
+      "sha256": "db11fec9946737df39ca3898d9cd8c10ec6f6c3a884a6802b0ad0b81b4e8f23a"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/typenum-1.20.1/LICENSE-APACHE",
+      "bytes": 10835,
+      "sha256": "516b24e051bf5630880ebbd55c40a25ce9552ebaf8970a53e8976eb70e522406"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/typenum-1.20.1/LICENSE-MIT",
+      "bytes": 1083,
+      "sha256": "a825bd853ab71619a4923d7b4311221427848070ff44d990da39b0b274c1683f"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/unicode-ident-1.0.27/LICENSE-APACHE",
+      "bytes": 9723,
+      "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/unicode-ident-1.0.27/LICENSE-MIT",
+      "bytes": 1023,
+      "sha256": "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/unicode-ident-1.0.27/LICENSE-UNICODE",
+      "bytes": 1995,
+      "sha256": "f7db81051789b729fea528a63ec4c938fdcb93d9d61d97dc8cc2e9df6d47f2a1"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/version_check-0.9.5/LICENSE-APACHE",
+      "bytes": 10847,
+      "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/version_check-0.9.5/LICENSE-MIT",
+      "bytes": 1085,
+      "sha256": "b7e650f3fce5c53249d1cdc608b54df156a97edd636cf9d23498d0cfe7aec63e"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/zeroize-1.9.2/LICENSE-APACHE",
+      "bytes": 11358,
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "local/build/recovery/licenses/r03/zeroize-1.9.2/LICENSE-MIT",
+      "bytes": 1082,
+      "sha256": "8c7516d4b27b1e495be5e38b612298b63de48d05f49cdac94f70f3cd70f8864b"
+    },
+    {
+      "path": "local/build/recovery/phikernel.img",
+      "bytes": 16777216,
+      "sha256": "824062f34488488431fd7dfd87680086f7825eb93699e86757e57e948889af8f"
+    },
+    {
+      "path": "local/build/recovery/sbom.json",
+      "bytes": 20928,
+      "sha256": "41d5d7629e41f67bee4475daa580d2098f32b3d7271b5fc561de3ca0cbdec587"
+    },
+    {
+      "path": "local/build/recovery/services/application1.elf",
+      "bytes": 4872,
+      "sha256": "157b122820a42def75f28729624019cf81dd8c66d2f39f8439444a066ec09e2d"
+    },
+    {
+      "path": "local/build/recovery/services/application1.manifest",
+      "bytes": 192,
+      "sha256": "c3b00b6e7bcda8e4e755e24a0d5c712d167a122ee931a069554fc61cacd4b0a3"
+    },
+    {
+      "path": "local/build/recovery/services/application2.elf",
+      "bytes": 4896,
+      "sha256": "4b983a1f154c028033e84d2a9b9c71ed85c5a25fbbd100b9c03eab26caf5c878"
+    },
+    {
+      "path": "local/build/recovery/services/application2.manifest",
+      "bytes": 192,
+      "sha256": "045e0d243192f9be3d106876d0965ef45e3fdf278a48fd3546ded6fc58c664d4"
+    },
+    {
+      "path": "local/build/recovery/services/client.elf",
+      "bytes": 38824,
+      "sha256": "f54cc7400cbe06ee54e2840f85927af67ef692506e757f2873d53f7a28242c72"
+    },
+    {
+      "path": "local/build/recovery/services/client.manifest",
+      "bytes": 192,
+      "sha256": "9b7960e5a2bbc213376dcff489aa8fc4ce38a540c6072cf9f8f762669606e323"
+    },
+    {
+      "path": "local/build/recovery/services/compute.elf",
+      "bytes": 13360,
+      "sha256": "2fab48dd640e2ffc72c746900952396c346c378820a2017adbeb0b944f74bd73"
+    },
+    {
+      "path": "local/build/recovery/services/compute.manifest",
+      "bytes": 192,
+      "sha256": "6f5cb34db63b5b7159be34f8d23ddc492d1cf199761542733011ba355a04702e"
+    },
+    {
+      "path": "local/build/recovery/services/driver-capabilities.json",
+      "bytes": 572,
+      "sha256": "98c1221e6e74d9b408e841b9ac6e5d6ab4ff3a18664ed62face3fdb4caa78e91"
+    },
+    {
+      "path": "local/build/recovery/services/driver.elf",
+      "bytes": 13464,
+      "sha256": "9e45ae56cf2ac0821de1a03e5465c58a0015803c4cad610e820c04b233f5c7b5"
+    },
+    {
+      "path": "local/build/recovery/services/driver.manifest",
+      "bytes": 192,
+      "sha256": "dceb2905ba733bae64566bde7d77bcd4356028b9128fa6ad5865e1c6b4fffe74"
+    },
+    {
+      "path": "local/build/recovery/services/hardwareprobe.elf",
+      "bytes": 13360,
+      "sha256": "2fab48dd640e2ffc72c746900952396c346c378820a2017adbeb0b944f74bd73"
+    },
+    {
+      "path": "local/build/recovery/services/hardwareprobe.manifest",
+      "bytes": 192,
+      "sha256": "565a88e849ea761ddb021b7db64899069ccab0e6e7972e3f8a54c9eac44e74a0"
+    },
+    {
+      "path": "local/build/recovery/services/installer.elf",
+      "bytes": 66096,
+      "sha256": "d12207a0ebfebb6601d592da05ccb4e64436142be8f91d121555ccfd4a7ec4b5"
+    },
+    {
+      "path": "local/build/recovery/services/installer.manifest",
+      "bytes": 192,
+      "sha256": "39c21e698fcb9ec86d949ff9def4cd6374c3f58acaa227138e302648fa9ef946"
+    },
+    {
+      "path": "local/build/recovery/services/probe.elf",
+      "bytes": 13360,
+      "sha256": "2fab48dd640e2ffc72c746900952396c346c378820a2017adbeb0b944f74bd73"
+    },
+    {
+      "path": "local/build/recovery/services/probe.manifest",
+      "bytes": 192,
+      "sha256": "4c7ccddade7858d1c0ac9ad648a7388439d4c930d630b37829c231b1afc15f48"
+    },
+    {
+      "path": "local/build/recovery/services/services.json",
+      "bytes": 5572,
+      "sha256": "11399efc4208db8db93395741fcd9991abaca964c824399820ac0918d0e78ed3"
+    },
+    {
+      "path": "local/build/recovery/services/storage.elf",
+      "bytes": 39520,
+      "sha256": "95bbc211e4444f6379bbeabe9596a7b30da8f4c6164b567f2c65b69d8d6112cb"
+    },
+    {
+      "path": "local/build/recovery/services/storage.manifest",
+      "bytes": 192,
+      "sha256": "ef5462f334c849ccf1312f2ebd68b23d35a428bc965ac65e2c9a301103ca3d3e"
+    },
+    {
+      "path": "local/build/sbom.json",
+      "bytes": 21080,
+      "sha256": "7f0d1732906f13e1ddb5ffa15a15e0025310315228830d36634999a59716c1cf"
+    },
+    {
+      "path": "local/malformed-pe-injection.json",
+      "bytes": 621,
+      "sha256": "79f06840ed5752662768026954711694549a3ff66d26da3e0f50f57b0523f293"
+    },
+    {
+      "path": "local/old-disk-run/command.json",
+      "bytes": 101152,
+      "sha256": "c99e251ad7c7d6513f0057f221e1eb9f918c258d584f56da428c4f822aacd324"
+    },
+    {
+      "path": "local/old-disk-run/disk-after.img.gz",
+      "bytes": 33800,
+      "sha256": "b522130b74a39e5b2d996859f70e61d6254a07e20e238ef4dd9e77368617641b"
+    },
+    {
+      "path": "local/old-disk-run/execution.json",
+      "bytes": 106739,
+      "sha256": "4b46d21614428c94f857e0c00987054ab6c45edf53ff73d9ac825db206246043"
+    },
+    {
+      "path": "local/old-disk-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/old-disk-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/old-disk-run/serial.log",
+      "bytes": 1607,
+      "sha256": "276bdffe53c236b02e818ceb9d216c7a6c9a0e0521e64db4179c6bb7803ad2bc"
+    },
+    {
+      "path": "local/old-disk-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/private-tpm-activation-interruption-test-fork.json",
+      "bytes": 633,
+      "sha256": "4d092e5612062d823716c6a4191ecd8ad9aaaec7d06479531055f7495091ad47"
+    },
+    {
+      "path": "local/private-tpm-before-activation-test-fork.json",
+      "bytes": 614,
+      "sha256": "3cafa4d9155ab103278b197a26f82e294af0c507d9dfe844901a8de7eaf9dee3"
+    },
+    {
+      "path": "local/private-tpm-before-stage-test-fork.json",
+      "bytes": 609,
+      "sha256": "19da9732c24cb07f037403c2660ff3818dd433ee112539e03a8f5380fabf97b7"
+    },
+    {
+      "path": "local/private-tpm-malformed-pe-test-fork.json",
+      "bytes": 622,
+      "sha256": "a94e2e7c076420a5ffed9c7a6263f2f76d5c27edb46e96b55a360f3808fa9a8f"
+    },
+    {
+      "path": "local/private-tpm-stage-interruption-test-fork.json",
+      "bytes": 623,
+      "sha256": "24af9fb3b8b029a5087bd772c33da9ddb1986998c97a4e7ff3ffd1bd931d26b7"
+    },
+    {
+      "path": "local/provision-run/command.json",
+      "bytes": 96451,
+      "sha256": "3f9837f008628ab8a7158f38a23030a4b6f27dd2ecf7d299791e05edd7c0391a"
+    },
+    {
+      "path": "local/provision-run/disk-after.img.gz",
+      "bytes": 33800,
+      "sha256": "b522130b74a39e5b2d996859f70e61d6254a07e20e238ef4dd9e77368617641b"
+    },
+    {
+      "path": "local/provision-run/execution.json",
+      "bytes": 102039,
+      "sha256": "03837d50db02dd3432e7017b1abeb3de16fe8aa057f358469f7e80aab673f554"
+    },
+    {
+      "path": "local/provision-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/provision-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/provision-run/serial.log",
+      "bytes": 92153,
+      "sha256": "063e07dbac452aaf168178018cbe013a6aacd6c0fcf6c53b36ae40de6dbf3797"
+    },
+    {
+      "path": "local/provision-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/recovery-run/command.json",
+      "bytes": 112546,
+      "sha256": "d0f20e5d47628ce474e1203a67d74b4fa833cd8fb69d19697dfcc4f18dc8ad4a"
+    },
+    {
+      "path": "local/recovery-run/disk-after.img.gz",
+      "bytes": 268203,
+      "sha256": "31251c06fb067f119c49297fc688a73fbb5b1666f093f4d0250e87da02214d2e"
+    },
+    {
+      "path": "local/recovery-run/execution.json",
+      "bytes": 129452,
+      "sha256": "e9ccbe8f939fa7fe1289659f3fbe205df763031e81e3e308cf39d42e48ab03bb"
+    },
+    {
+      "path": "local/recovery-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/recovery-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/recovery-run/serial.log",
+      "bytes": 1405298,
+      "sha256": "8bd353f214a59449272ebe7d4e2fce22dd83ce07d13c690e68b69dad8e2e7175"
+    },
+    {
+      "path": "local/recovery-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/restage-after-interruption-run/command.json",
+      "bytes": 106146,
+      "sha256": "ed5e8233e3627874605b38d89afd633e45c68b19e21a1e57e93c57a632bcace4"
+    },
+    {
+      "path": "local/restage-after-interruption-run/disk-after.img.gz",
+      "bytes": 268197,
+      "sha256": "83b2aa86337ef4be249968a15393b7fce71bd9350145db265cf4b8e44e5f3543"
+    },
+    {
+      "path": "local/restage-after-interruption-run/execution.json",
+      "bytes": 123481,
+      "sha256": "5c34b4c08f5988936060da819e232760ff272b57d945aac4cb98f498fe509c5f"
+    },
+    {
+      "path": "local/restage-after-interruption-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/restage-after-interruption-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/restage-after-interruption-run/serial.log",
+      "bytes": 5376678,
+      "sha256": "c9da38a72c5f82181405184471760986bf72a705d571a1eca4d9ef937e36da54"
+    },
+    {
+      "path": "local/restage-after-interruption-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/restart-v1-run/command.json",
+      "bytes": 101151,
+      "sha256": "c826fab1857e7a4be303316785aaa2c6f0fd6d63cc557ddee0f0c127b5cdeaf1"
+    },
+    {
+      "path": "local/restart-v1-run/disk-after.img.gz",
+      "bytes": 33800,
+      "sha256": "b522130b74a39e5b2d996859f70e61d6254a07e20e238ef4dd9e77368617641b"
+    },
+    {
+      "path": "local/restart-v1-run/execution.json",
+      "bytes": 106739,
+      "sha256": "c5c8ab0f9a3ed80d5d747fac0ab74dd942d67581a181d4d6874608f582b99302"
+    },
+    {
+      "path": "local/restart-v1-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/restart-v1-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/restart-v1-run/serial.log",
+      "bytes": 50748,
+      "sha256": "c5b415b65d56e9f9814bf491fa23c2eb58f1b2523037bfe7f79d1c65517d74df"
+    },
+    {
+      "path": "local/restart-v1-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/restart-v2-run/command.json",
+      "bytes": 112462,
+      "sha256": "27a0b2500f277f3f8e798e8f0525fdfbfbebd67dbd56ff3ba4e7c16f1f1ac7ee"
+    },
+    {
+      "path": "local/restart-v2-run/disk-after.img.gz",
+      "bytes": 268203,
+      "sha256": "31251c06fb067f119c49297fc688a73fbb5b1666f093f4d0250e87da02214d2e"
+    },
+    {
+      "path": "local/restart-v2-run/execution.json",
+      "bytes": 129369,
+      "sha256": "cab717007b60bf8613c7ba0425cdbd37a9e9e446982ce293909b3a83fdc197ea"
+    },
+    {
+      "path": "local/restart-v2-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/restart-v2-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/restart-v2-run/serial.log",
+      "bytes": 1409880,
+      "sha256": "0b27fe0c9adff5147365315bb7af171a5b67a2c4b3629fdae0a73dc194aff6be"
+    },
+    {
+      "path": "local/restart-v2-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-app-domain-run/command.json",
+      "bytes": 101445,
+      "sha256": "fa2bbc8cd2b377c198586fdf744da344856b8c0499fc9bf3c0dd527ccdd3f8b1"
+    },
+    {
+      "path": "local/rollback-app-domain-run/disk-after.img.gz",
+      "bytes": 33800,
+      "sha256": "b522130b74a39e5b2d996859f70e61d6254a07e20e238ef4dd9e77368617641b"
+    },
+    {
+      "path": "local/rollback-app-domain-run/execution.json",
+      "bytes": 107032,
+      "sha256": "ae1fdf392de732123809577a18e761e219cb1c64249c4962c660e5481e5aa165"
+    },
+    {
+      "path": "local/rollback-app-domain-run/kernel-rollback-ticket.bin",
+      "bytes": 192,
+      "sha256": "23bbaeda1b03511c22679043ced61239865f9025728f9f660e95ee1c241cb545"
+    },
+    {
+      "path": "local/rollback-app-domain-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-app-domain-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-app-domain-run/serial.log",
+      "bytes": 1637,
+      "sha256": "e839033953cf42be53e67c01f40d327877d7083da78185b78f8f2c2453be6786"
+    },
+    {
+      "path": "local/rollback-app-domain-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-authorized-run/command.json",
+      "bytes": 101487,
+      "sha256": "eac89f0e8ddf324370da95fdbc79058125551c4586581d569a53502c83f8023f"
+    },
+    {
+      "path": "local/rollback-authorized-run/disk-after.img.gz",
+      "bytes": 33800,
+      "sha256": "b522130b74a39e5b2d996859f70e61d6254a07e20e238ef4dd9e77368617641b"
+    },
+    {
+      "path": "local/rollback-authorized-run/execution.json",
+      "bytes": 107075,
+      "sha256": "2b17e755f03cd3ee9882fd1eb3b254bd763d3e0b37fd430434bf7d5408bf1de0"
+    },
+    {
+      "path": "local/rollback-authorized-run/kernel-rollback-ticket.bin",
+      "bytes": 192,
+      "sha256": "7d763e54ffa199819374ca3d1f62823ecbc0fa7c9eeaa7f1c8108fac4e305823"
+    },
+    {
+      "path": "local/rollback-authorized-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-authorized-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-authorized-run/serial.log",
+      "bytes": 49963,
+      "sha256": "b2a32d623897c81bc084e8793e80bb73087721545090a8492b787a1148c644ed"
+    },
+    {
+      "path": "local/rollback-authorized-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-bad-signature-run/command.json",
+      "bytes": 101463,
+      "sha256": "6ed2c67ed88f2c1f641e7abecf9bf96d40c861978314f60304f0500446933770"
+    },
+    {
+      "path": "local/rollback-bad-signature-run/disk-after.img.gz",
+      "bytes": 33800,
+      "sha256": "b522130b74a39e5b2d996859f70e61d6254a07e20e238ef4dd9e77368617641b"
+    },
+    {
+      "path": "local/rollback-bad-signature-run/execution.json",
+      "bytes": 107050,
+      "sha256": "6ad7395fad85b9bf1e5e546a604abc6a3a983afa7ff14b406d87ff7ace711c94"
+    },
+    {
+      "path": "local/rollback-bad-signature-run/kernel-rollback-ticket.bin",
+      "bytes": 192,
+      "sha256": "33a22f2ccfbff2b17f138b9df4050af3b4b065d2a0e9507e255ba55fbb535550"
+    },
+    {
+      "path": "local/rollback-bad-signature-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-bad-signature-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-bad-signature-run/serial.log",
+      "bytes": 1641,
+      "sha256": "2b9acf5d567f1eb24a97802a1093325a81033397266d62724eac098e409d4576"
+    },
+    {
+      "path": "local/rollback-bad-signature-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-replay-run/command.json",
+      "bytes": 101421,
+      "sha256": "da669f5284e859831019be7ae97911a7f1b8915b6a2ff0fc6951dcd38f78455e"
+    },
+    {
+      "path": "local/rollback-replay-run/disk-after.img.gz",
+      "bytes": 33800,
+      "sha256": "b522130b74a39e5b2d996859f70e61d6254a07e20e238ef4dd9e77368617641b"
+    },
+    {
+      "path": "local/rollback-replay-run/execution.json",
+      "bytes": 107008,
+      "sha256": "29582661812fd9cb8719c630edfa6017ee43dc4417b04ed528c10095bc91767a"
+    },
+    {
+      "path": "local/rollback-replay-run/kernel-rollback-ticket.bin",
+      "bytes": 192,
+      "sha256": "7d763e54ffa199819374ca3d1f62823ecbc0fa7c9eeaa7f1c8108fac4e305823"
+    },
+    {
+      "path": "local/rollback-replay-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-replay-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-replay-run/serial.log",
+      "bytes": 1638,
+      "sha256": "5a949f0dfc1f10e76ec113eec765f4f4d4df9c6ce6efe53efe21c2dab96f4bf7"
+    },
+    {
+      "path": "local/rollback-replay-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-wrong-nonce-run/command.json",
+      "bytes": 101451,
+      "sha256": "8c2c2002b3efb98e88d0cbb6faa70b9a6db92a661613e11fb4698a4947725ab1"
+    },
+    {
+      "path": "local/rollback-wrong-nonce-run/disk-after.img.gz",
+      "bytes": 33800,
+      "sha256": "b522130b74a39e5b2d996859f70e61d6254a07e20e238ef4dd9e77368617641b"
+    },
+    {
+      "path": "local/rollback-wrong-nonce-run/execution.json",
+      "bytes": 107038,
+      "sha256": "31f3f950725d5c30befbcd88f0fbf231ead192d8ce24a71db0071e169308a384"
+    },
+    {
+      "path": "local/rollback-wrong-nonce-run/kernel-rollback-ticket.bin",
+      "bytes": 192,
+      "sha256": "7d763e54ffa199819374ca3d1f62823ecbc0fa7c9eeaa7f1c8108fac4e305823"
+    },
+    {
+      "path": "local/rollback-wrong-nonce-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-wrong-nonce-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/rollback-wrong-nonce-run/serial.log",
+      "bytes": 1638,
+      "sha256": "41b5223c587ae445fd4fd5633c2e80a374167f791f64a55c5cd721c8d62011b1"
+    },
+    {
+      "path": "local/rollback-wrong-nonce-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/stage-complete-run/command.json",
+      "bytes": 101592,
+      "sha256": "341a74000256abb32b466d312607831a671d48613269c9404d4f95f47b62e672"
+    },
+    {
+      "path": "local/stage-complete-run/disk-after.img.gz",
+      "bytes": 268203,
+      "sha256": "31251c06fb067f119c49297fc688a73fbb5b1666f093f4d0250e87da02214d2e"
+    },
+    {
+      "path": "local/stage-complete-run/execution.json",
+      "bytes": 118925,
+      "sha256": "15ce8c1b8a1a2dc1c7562731dfec8fbdf297189827e9fe236dc9b1afafd3fd1b"
+    },
+    {
+      "path": "local/stage-complete-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/stage-complete-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/stage-complete-run/serial.log",
+      "bytes": 4896428,
+      "sha256": "d3d6d2322b7b3a6143cef1baac65c75636e39d96f7250a94aabab267b9f89355"
+    },
+    {
+      "path": "local/stage-complete-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/stage-interrupted-run/command.json",
+      "bytes": 101611,
+      "sha256": "e34a98176909ca5f92d91d5544172001ae2a163f3c59570aad3169c3f6a6def5"
+    },
+    {
+      "path": "local/stage-interrupted-run/disk-after.img.gz",
+      "bytes": 95666,
+      "sha256": "c44f62564ccc32ea9aefce5a12b45946b31faf0d924cc7d596659425e89b0300"
+    },
+    {
+      "path": "local/stage-interrupted-run/execution.json",
+      "bytes": 112016,
+      "sha256": "924ab0fe10d1b01eb834e89ada415c71742e010baa81cabcbdca54e25aa8f6e3"
+    },
+    {
+      "path": "local/stage-interrupted-run/qemu.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/stage-interrupted-run/qemu.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/stage-interrupted-run/serial.log",
+      "bytes": 463011,
+      "sha256": "505725fd9046ff227bdce6d0e07ac67396743ff227412705b29e5ae2127e1ce0"
+    },
+    {
+      "path": "local/stage-interrupted-run/swtpm.log",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "local/suite.json",
+      "bytes": 15542,
+      "sha256": "80779026350b2b0e57d1137c9d78ce5506d5784ab8eee07887da9b1f6afb8e11"
+    }
+  ]
+}
