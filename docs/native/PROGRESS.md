@@ -8,8 +8,10 @@ workflows and current mains were revalidated before modification. The operator
 subsequently merged R0.3 implementation #46, evidence #47 and PhiOS #458. All
 associated exact-head workflows and both current mains passed. Evidence #47
 targeted the implementation branch after #46 had merged, so the continuation
-carries its identical archive forward. The authenticated-kernel extension is
-a new draft candidate; its exact published-head CI remains a promotion gate.
+carries its identical archive forward. The operator also merged authenticated-kernel #48 after all four workflows passed
+at exact implementation head `861cb731528e119b37c6954b9b8f7afdc4c8697e`.
+Its twenty-two new cases and all twenty-seven retained cases passed. The evidence
+commit carries an immutable snapshot of that implementation; its own CI is separate.
 Successful execution never implies merge authority.
 
 | Phase | Implemented and observed scope | Remaining gate |
@@ -18,7 +20,7 @@ Successful execution never implies merge authority.
 | 02 MATTER — #35 | Owned GDT/TSS, eight stack guards, bounded allocation/reclamation, independent ring-3 roots and actual CPU memory/I/O denials | Bounded single-vCPU references; arbitrary hardware and resource scales unqualified |
 | 03 TIME — #36 | Real preemption, GPR/legacy FP preservation, lifecycle/IPC waits, tick accounting and bounded runnable starvation | SMP, calibrated wall time and kernel preemption unqualified |
 | 04 BOUNDARIES — #37 | Original ABI, owner/generation/expiry handles, IPC/shared mappings; R0.3 adds checked service IPC and original static ELF programs | General process API, dynamic linking/POSIX and untrusted arbitrary program qualification |
-| 05 CONTINUITY — #38 | General bounded file/directory API, persistent metadata/modes, isolated service, atomic snapshots and cut/corruption containment; application updates/rollback verified in merged R0.3. The extension adds a signed loader, native ring-3 kernel installer, epoch-1-to-2 activation, read-only one-use kernel rollback and independent recovery volume | New twenty-two-case exact-head CI; repeated general update cycles, firmware replacement, production key custody, encryption and general recovery utilities remain unqualified |
+| 05 CONTINUITY — #38 | General bounded file/directory API, persistent metadata/modes, isolated service, atomic snapshots and cut/corruption containment; application updates/rollback verified in merged R0.3. The verified extension adds a signed loader, native ring-3 kernel installer, epoch-1-to-2 activation, read-only one-use kernel rollback and independent recovery volume | Preserve exact-head CI; repeated general update cycles, firmware replacement, production key custody, encryption and general recovery utilities remain unqualified |
 | 06 SENSES — #39 | Signed one-device warrant, scoped MMIO, delegated MSI-X, owned DMA and VT-d/interrupt remapping; actual user-driver CPU/DMA faults, revocation/restart and unrelated process completion verified on QEMU 8.2.2 and 10.0.13 | Preserve exact-head regression coverage; PCIe bridges, arbitrary/multiple devices, IOMMU-free isolation and physical hardware remain unqualified |
 | 07 CONNECTION — #40 | No native network, framebuffer, virtual-input or audio service yet | Verify R0.3 prerequisite gates, then extend device domains and add actual frame transport before claiming a network stack |
 | 08 INTEROPERABILITY — #41 | R0.3 original bounded static ELF loader and signed application execution; reviewed portable continuity boundaries | No WASM, POSIX, hosted runtime/database/model port or generic application compatibility |
