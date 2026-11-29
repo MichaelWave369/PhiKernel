@@ -1,0 +1,8 @@
+[2J[01;01H[=3h[2J[01;01H[2J[01;01H[=3h[2J[01;01HBdsDxe: loading Boot0001 "UEFI Non-Block Boot Device" from PciRoot(0x0)/Pci(0x1,0x0)
+BdsDxe: starting Boot0001 "UEFI Non-Block Boot Device" from PciRoot(0x0)/Pci(0x1,0x0)
+PHI {"schema":1,"seq":0,"event":"boot","source_sha256":"e1a8efbaa5b08c7c22e009e3049f545c7cc16f9077ba873a73002104b217a300","commit":"7c2fac55f3d1e76ee12072e4611262ffa8ecb1cb","mode":"panic","nonce":"40685c327c319621985d22627fd10ff8"}
+PHI {"schema":1,"seq":1,"event":"memory_map","descriptors":111,"descriptor_size":48,"descriptor_version":1,"conventional_pages":20698,"attempt":0}
+PHI {"schema":1,"seq":2,"event":"exit_boot_services","attempt":0,"status":0}
+PHI {"schema":1,"seq":3,"event":"kernel_entry","firmware_services_available":false,"linux_present":false}
+PHI {"schema":1,"seq":4,"event":"cpu","long_mode":true,"nx":true,"apic":true}
+PHI {"schema":1,"seq":5,"event":"panic","code":"RUST_PANIC"}

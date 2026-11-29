@@ -20,6 +20,7 @@ hardware testing and risk acceptance remain human-owned.
 | EFI + FAT image | Candidate research artifact | `build.json` SHA-256 fields | CI artifact or fresh `native/out/acceptance/normal/` |
 | Build-input SBOM/notices | Dependency receipt | Component hashes, preserved Rust notices | `sbom.json`, `licenses/` beside image |
 | Raw execution evidence | VM proof / failures | `execution.json` and serial hashes | Five `*-run` directories |
+| Permanent VM snapshot | Retained parent-commit proof | Exact tested commit and file hashes in `ledger.json` | `evidence/native/r0.1/` |
 | Suite/admission/observation | Local evidence and public contract | Exact source/image/commit binding; authority NONE | CI artifact or fresh suite directory |
 
 ## Coverage and receipts

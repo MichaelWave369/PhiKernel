@@ -61,6 +61,10 @@ source/executable/image hashes, Rust/Cargo versions, QEMU binary/version/command
 firmware and ROM hashes, nonce, exit code, timeout/result, serial hash and parsed
 events. Raw serial/stdout/stderr are preserved. The full build/VM commands and
 reproduction instructions are in [native/README.md](../../native/README.md).
+The [permanent R0.1 snapshot](../../evidence/native/r0.1/README.md) retains all five
+raw serial transcripts and the clean published-parent ledger in Git, independent
+of the 30-day CI artifact lifetime. It explicitly identifies its tested commit;
+new PR-head CI receipts remain separately scoped to the newer source identity.
 
 The draft PR's live exact-head checks and its `native-reference-<source SHA>`
 artifact are authoritative for publication identity and CI results. Connected

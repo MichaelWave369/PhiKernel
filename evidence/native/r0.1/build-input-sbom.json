@@ -1,0 +1,97 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.6",
+  "version": 1,
+  "metadata": {
+    "lifecycles": [
+      {
+        "phase": "build"
+      }
+    ],
+    "properties": [
+      {
+        "name": "external_cargo_dependencies",
+        "value": "0"
+      },
+      {
+        "name": "redistribution_qualification",
+        "value": "Research candidate; firmware/emulator not bundled; final release license audit required."
+      }
+    ]
+  },
+  "components": [
+    {
+      "type": "application",
+      "name": "phikernel-native",
+      "version": "0.1.0",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "08cfe0cafab62a4ab8501764e7cbd46147257227d6cddb3b17d1f732077ece3c"
+        }
+      ],
+      "properties": [
+        {
+          "name": "scope",
+          "value": "Original native EFI executable; root project license is preserved."
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Rust core",
+      "version": "1.91.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "ee1f24706a074ddf4e2cafdebc3afa6217c86cfe2ee33d66c45013678779a309"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "Rust distribution terms, including exceptions; see licenses/COPYRIGHT-library.html"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "distribution_file",
+          "value": "libcore-64148ba3bed6522f.rlib"
+        },
+        {
+          "name": "scope",
+          "value": "Toolchain linkage input; symbol-level minimization not asserted."
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "Rust compiler builtins",
+      "version": "1.91.1",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "51dd872725931f6fefa65407d332b22c0bb0c39e96618db2a9ed983c5b8a3f81"
+        }
+      ],
+      "licenses": [
+        {
+          "license": {
+            "name": "Rust distribution terms, including exceptions; see licenses/COPYRIGHT-library.html"
+          }
+        }
+      ],
+      "properties": [
+        {
+          "name": "distribution_file",
+          "value": "libcompiler_builtins-8046bf23c4b25b4e.rlib"
+        },
+        {
+          "name": "scope",
+          "value": "Toolchain linkage input; symbol-level minimization not asserted."
+        }
+      ]
+    }
+  ]
+}

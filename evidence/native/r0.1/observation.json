@@ -1,0 +1,25 @@
+{
+  "schema": "phikernel.native.observation.v1",
+  "repository": "MichaelWave369/PhiKernel",
+  "commit": "7c2fac55f3d1e76ee12072e4611262ffa8ecb1cb",
+  "source_sha256": "e1a8efbaa5b08c7c22e009e3049f545c7cc16f9077ba873a73002104b217a300",
+  "image_sha256": "c0fb3eae202f465a551d8b08a6bc15d1ec4a7e2b7d913c522602e8c9d1137c85",
+  "serial_sha256": "8f0ab8b4ad7f9e5777c57956a836a0054264489c9bb6af783b41d1a5abc25ab1",
+  "firmware_code_sha256": "624e06de18b4fa535e90db7160d00d3d07d206422b89999bf1e27d920264e4e0",
+  "execution_kind": "QEMU_TCG_EXECUTION",
+  "reported_status": "EMULATION_VERIFIED",
+  "authority": "NONE",
+  "grants": [],
+  "observations": {
+    "native_boot": true,
+    "firmware_handoff": true,
+    "supervisor_page_faults": true,
+    "timer_interrupts": true,
+    "user_processes": false,
+    "persistent_storage": false,
+    "native_network": false,
+    "native_graphics": false,
+    "hardware_qualified": false,
+    "release_qualified": false
+  }
+}
