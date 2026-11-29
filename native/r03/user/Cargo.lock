@@ -135,6 +135,7 @@ name = "phikernel-native-services"
 version = "0.3.0"
 dependencies = [
  "phikernel-native-r03",
+ "sha2",
 ]
 
 [[package]]

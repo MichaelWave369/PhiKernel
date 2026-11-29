@@ -21,13 +21,16 @@ def digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def verify_artifacts(build_dir: Path) -> dict:
+def verify_artifacts(build_dir: Path, *, boot_chain: bool = False) -> dict:
     manifest = strict_json((build_dir / "build.json").read_text())
     if type(manifest) is not dict:
         raise ValueError("invalid build manifest")
     if manifest.get("schema") != "phikernel.native.build.v1":
         raise ValueError("unsupported build manifest")
-    if manifest.get("mode") not in {"normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery"}:
+    modes = {"normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery"}
+    if boot_chain:
+        modes = {"r03-kernel-v1", "r03-kernel-v2", "r03-boot-recovery"}
+    if manifest.get("mode") not in modes:
         raise ValueError("unsupported boot mode")
     files = manifest.get("source_files")
     if not isinstance(files, dict) or not files:

@@ -22,8 +22,11 @@ jobs:
       - name: Prepare reference tools
         run: |
           sudo apt-get update
-          sudo apt-get install --no-install-recommends -y qemu-system-x86 ovmf binutils
+          sudo apt-get install --no-install-recommends -y qemu-system-x86 ovmf binutils python3-venv
           rustup toolchain install 1.91.1 --profile minimal --target x86_64-unknown-uefi
+          python3 -m venv "$RUNNER_TEMP/phikernel-native-python"
+          "$RUNNER_TEMP/phikernel-native-python/bin/pip" install cryptography==50.0.0
+          echo "$RUNNER_TEMP/phikernel-native-python/bin" >> "$GITHUB_PATH"
       - name: Run Rust ownership and firmware-layout checks
         run: cargo +1.91.1 test --manifest-path native/Cargo.toml --locked --offline --lib --target x86_64-unknown-linux-gnu
       - name: Run host format and negative contract checks
@@ -124,3 +127,56 @@ jobs:
             native/out/ci-r03/**/rollback-ticket.bin
             native/out/ci-r03/*.img
             native/out/ci-r03/**/licenses/**
+
+  authenticated-kernel-reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - name: Check out the exact proposed source head
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Prepare verified boot and recovery tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y qemu-system-x86 ovmf binutils swtpm python3-venv
+          rustup toolchain install 1.91.1 --profile minimal --target x86_64-unknown-uefi --target x86_64-unknown-none
+          python3 -m venv "$RUNNER_TEMP/phikernel-boot-python"
+          "$RUNNER_TEMP/phikernel-boot-python/bin/pip" install cryptography==50.0.0
+          echo "$RUNNER_TEMP/phikernel-boot-python/bin" >> "$GITHUB_PATH"
+      - name: Check boot policy, filesystem and CPU contracts
+        env:
+          RUST_MIN_STACK: "16777216"
+        run: |
+          python native/tools/r03_deps.py --out native/out/r03-dependencies
+          cargo +1.91.1 --config native/out/r03-dependencies/cargo-source.toml test \
+            --manifest-path native/r03/Cargo.toml --lib --locked --offline --target x86_64-unknown-linux-gnu
+          python -m unittest discover -s native/tests -v
+      - name: Execute twenty-two actual boot, update, interruption and rollback cases
+        run: |
+          python native/tools/boot_suite.py --out native/out/ci-boot \
+            --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd --swtpm /usr/bin/swtpm
+      - name: Preserve exact images, signatures, raw logs and data snapshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: native-authenticated-kernel-${{ github.event.pull_request.head.sha || github.sha }}
+          retention-days: 30
+          if-no-files-found: warn
+          path: |
+            native/out/ci-boot/**/*.json
+            native/out/ci-boot/**/*.log
+            native/out/ci-boot/**/qemu.stdout
+            native/out/ci-boot/**/qemu.stderr
+            native/out/ci-boot/build/loader.efi
+            native/out/ci-boot/build/*.sig
+            native/out/ci-boot/build/*.img
+            native/out/ci-boot/build/**/BOOTX64.EFI
+            native/out/ci-boot/build/**/licenses/**
+            native/out/ci-boot/**/kernel-rollback-ticket.bin
+            native/out/ci-boot/**/disk-after.img.gz
+            !native/out/ci-boot/private-tpm-*/**

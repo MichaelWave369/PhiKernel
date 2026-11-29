@@ -176,7 +176,11 @@ def inspect(path: Path) -> dict:
 
 
 def assert_user_data(
-    observation: dict, seed: str, generation: int | None = None
+    observation: dict,
+    seed: str,
+    generation: int | None = None,
+    *,
+    transaction_uids: tuple[int, ...] = (1001,),
 ) -> None:
     active = observation["active"]
     if active is None or (
@@ -204,7 +208,7 @@ def assert_user_data(
     ) != (1001, 0o700, 1):
         raise ValueError("guest-created directory metadata differs")
     if (
-        active["transaction_uid"] != 1001
+        active["transaction_uid"] not in transaction_uids
         or "/notes/uncommitted" in active["entries"]
         or "/notes/aborted" in active["entries"]
     ):

@@ -16,7 +16,8 @@ pub const NETWORK: u64 = 64;
 pub const DISPLAY: u64 = 128;
 pub const INPUT: u64 = 256;
 pub const UPDATE: u64 = 512;
-pub const RIGHTS: u64 = 1023;
+pub const BOOT_INSTALL: u64 = 1024;
+pub const RIGHTS: u64 = 2047;
 // RFC 8032 test public key. This explicitly selected research profile does not
 // claim production key custody, Secure Boot or release qualification.
 pub const DEVELOPMENT_ROOT: [u8; 32] = [
@@ -49,7 +50,7 @@ fn u32at(v: &[u8], at: usize) -> u32 {
 fn u64at(v: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(v[at..at + 8].try_into().unwrap())
 }
-fn signature(raw: &[u8], domain: &[u8; 16], key: &[u8; 32]) -> Result<(), Error> {
+pub(crate) fn signature(raw: &[u8], domain: &[u8; 16], key: &[u8; 32]) -> Result<(), Error> {
     if raw.len() != MANIFEST_BYTES {
         return Err(Error::Shape);
     }
@@ -61,7 +62,7 @@ fn signature(raw: &[u8], domain: &[u8; 16], key: &[u8; 32]) -> Result<(), Error>
     key.verify_strict(&message, &signature)
         .map_err(|_| Error::Signature)
 }
-pub fn authenticate(raw: &[u8], image: &[u8], key: &[u8; 32]) -> Result<Manifest, Error> {
+pub fn authenticate_header(raw: &[u8], key: &[u8; 32]) -> Result<Manifest, Error> {
     if raw.len() != MANIFEST_BYTES
         || raw[..8] != *b"PHIIM003"
         || u32at(raw, 8) != 3
@@ -87,10 +88,7 @@ pub fn authenticate(raw: &[u8], image: &[u8], key: &[u8; 32]) -> Result<Manifest
         return Err(Error::Key);
     }
     signature(raw, b"PHI-IMAGE-V3\0\0\0\0", key)?;
-    let digest = hash(image);
-    if length != image.len() as u64 || raw[32..64] != digest {
-        return Err(Error::Image);
-    }
+    let digest = raw[32..64].try_into().unwrap();
     Ok(Manifest {
         kind,
         epoch,
@@ -100,6 +98,13 @@ pub fn authenticate(raw: &[u8], image: &[u8], key: &[u8; 32]) -> Result<Manifest
         uid,
         identity: raw[80..112].try_into().unwrap(),
     })
+}
+pub fn authenticate(raw: &[u8], image: &[u8], key: &[u8; 32]) -> Result<Manifest, Error> {
+    let manifest = authenticate_header(raw, key)?;
+    if manifest.length != image.len() || manifest.digest != hash(image) {
+        return Err(Error::Image);
+    }
+    Ok(manifest)
 }
 pub fn require_floor(manifest: &Manifest, floor: u64) -> Result<(), Error> {
     if manifest.epoch < floor {

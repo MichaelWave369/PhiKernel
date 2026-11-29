@@ -42,6 +42,23 @@ fn payload() -> [u8; 304] {
 #[no_mangle]
 pub extern "C" fn _start(_role: u64) -> ! {
     let case = u::info(0);
+    if u::info(19) == 1 {
+        // The application UPDATE warrant is deliberately insufficient for
+        // BOOT_INSTALL, including when restored files contain signed images.
+        u::expect(
+            u::call(p::BOOT_SOURCE, u64::MAX, 32, 0) == p::PERMISSION,
+            2022,
+        );
+        u::report(0x335, 512, 1024);
+        if u::info(10) != 0 {
+            u::expect(u::info(22) == 0, 2023);
+            u::expect(
+                u::call(p::AUTHORIZE_UPDATE, u64::MAX, 0, 0) == p::PERMISSION,
+                2024,
+            );
+            u::report(0x334, 0, 0);
+        }
+    }
     let cap = loop {
         match u::lookup(1) {
             Ok(c) => break c,

@@ -53,6 +53,87 @@ def snapshot_state(state: Path) -> dict:
     }
 
 
+def capture(
+    cmd: list[str],
+    out: Path,
+    record: dict,
+    *,
+    tpm_state: Path | None,
+    swtpm: Path | None,
+    timeout: int,
+) -> None:
+    """Shared real-QEMU capture; callers independently verify their contracts."""
+    process = None
+    qemu_control = None
+    lock = None
+    log = None
+    try:
+        fds = ()
+        if tpm_state is not None:
+            if swtpm is None:
+                raise ValueError("swtpm executable required")
+            state = disposable(tpm_state, True)
+            state.mkdir(parents=True, exist_ok=True)
+            lock = (state / "runner.lock").open("a+b")
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            record["tpm_before_sha256"] = snapshot_state(state)
+            record["swtpm_sha256"] = digest(swtpm)
+            record["swtpm_version"] = subprocess.check_output(
+                [str(swtpm), "--version"], text=True
+            ).splitlines()[0]
+            qemu_control, tpm_control = socket.socketpair()
+            log = (out / "swtpm.log").open("wb")
+            process = subprocess.Popen(
+                [
+                    str(swtpm),
+                    "socket",
+                    "--tpmstate",
+                    "dir=" + str(state),
+                    "--ctrl",
+                    "type=unixio,clientfd=" + str(tpm_control.fileno()),
+                    "--tpm2",
+                ],
+                pass_fds=(tpm_control.fileno(),),
+                stdout=log,
+                stderr=log,
+            )
+            tpm_control.close()
+            fds = (qemu_control.fileno(),)
+            cmd += [
+                "-chardev",
+                "socket,id=chrtpm,fd=" + str(qemu_control.fileno()),
+                "-tpmdev",
+                "emulator,id=tpm0,chardev=chrtpm",
+                "-device",
+                "tpm-tis,tpmdev=tpm0",
+            ]
+        (out / "command.json").write_text(json.dumps(record, indent=2) + "\n")
+        start = time.monotonic()
+        try:
+            result = subprocess.run(
+                cmd, capture_output=True, timeout=timeout, pass_fds=fds
+            )
+            record.update(returncode=result.returncode, timed_out=False)
+            (out / "qemu.stdout").write_bytes(result.stdout)
+            (out / "qemu.stderr").write_bytes(result.stderr)
+        except subprocess.TimeoutExpired as error:
+            record.update(returncode=-1, timed_out=True)
+            (out / "qemu.stdout").write_bytes(error.stdout or b"")
+            (out / "qemu.stderr").write_bytes(error.stderr or b"")
+        record["wall_seconds"] = round(time.monotonic() - start, 3)
+    finally:
+        if qemu_control is not None:
+            qemu_control.close()
+        if process is not None:
+            process.terminate()
+            process.wait(timeout=5)
+            record["tpm_after_sha256"] = snapshot_state(state)
+        if log is not None:
+            log.close()
+        if lock is not None:
+            lock.close()
+
+
 def execute(
     build: Path,
     out: Path,
@@ -205,75 +286,7 @@ def execute(
         "hardware_qualified": False,
         "release_qualified": False,
     }
-    process = None
-    qemu_control = None
-    lock = None
-    log = None
-    try:
-        fds = ()
-        if tpm_state is not None:
-            if swtpm is None:
-                raise ValueError("swtpm executable required")
-            state = disposable(tpm_state, True)
-            state.mkdir(parents=True, exist_ok=True)
-            lock = (state / "runner.lock").open("a+b")
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            record["tpm_before_sha256"] = snapshot_state(state)
-            record["swtpm_sha256"] = digest(swtpm)
-            record["swtpm_version"] = subprocess.check_output(
-                [str(swtpm), "--version"], text=True
-            ).splitlines()[0]
-            qemu_control, tpm_control = socket.socketpair()
-            log = (out / "swtpm.log").open("wb")
-            process = subprocess.Popen(
-                [
-                    str(swtpm),
-                    "socket",
-                    "--tpmstate",
-                    "dir=" + str(state),
-                    "--ctrl",
-                    "type=unixio,clientfd=" + str(tpm_control.fileno()),
-                    "--tpm2",
-                ],
-                pass_fds=(tpm_control.fileno(),),
-                stdout=log,
-                stderr=log,
-            )
-            tpm_control.close()
-            fds = (qemu_control.fileno(),)
-            cmd += [
-                "-chardev",
-                "socket,id=chrtpm,fd=" + str(qemu_control.fileno()),
-                "-tpmdev",
-                "emulator,id=tpm0,chardev=chrtpm",
-                "-device",
-                "tpm-tis,tpmdev=tpm0",
-            ]
-        (out / "command.json").write_text(json.dumps(record, indent=2) + "\n")
-        start = time.monotonic()
-        try:
-            result = subprocess.run(
-                cmd, capture_output=True, timeout=timeout, pass_fds=fds
-            )
-            record.update(returncode=result.returncode, timed_out=False)
-            (out / "qemu.stdout").write_bytes(result.stdout)
-            (out / "qemu.stderr").write_bytes(result.stderr)
-        except subprocess.TimeoutExpired as error:
-            record.update(returncode=-1, timed_out=True)
-            (out / "qemu.stdout").write_bytes(error.stdout or b"")
-            (out / "qemu.stderr").write_bytes(error.stderr or b"")
-        record["wall_seconds"] = round(time.monotonic() - start, 3)
-    finally:
-        if qemu_control is not None:
-            qemu_control.close()
-        if process is not None:
-            process.terminate()
-            process.wait(timeout=5)
-            record["tpm_after_sha256"] = snapshot_state(state)
-        if log is not None:
-            log.close()
-        if lock is not None:
-            lock.close()
+    capture(cmd, out, record, tpm_state=tpm_state, swtpm=swtpm, timeout=timeout)
     record["disk_after_sha256"] = digest(disk)
     record["disk_after"] = inspect(disk)
     serial = (out / "serial.log").read_bytes() if (out / "serial.log").exists() else b""
