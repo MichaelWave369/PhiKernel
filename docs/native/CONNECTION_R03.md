@@ -153,3 +153,21 @@ event documents ordering without treating multiple hardware records as multiple
 successful driver recoveries. Unexpected faults after replacement remain fatal.
 Historical receipts without the new event remain readable. All existing VM
 acceptance cases remain required; CI must validate the repair.
+
+### Device-specific warrant and interrupt identity candidate (post-#53)
+
+The active admission path now authenticates the image against a closed driver
+profile, including exact epoch, UID, rights and signed resource identity, and
+passes the validated warrant into hardware assignment. Legacy PHIDRV03 and
+PHINET04 identities remain unchanged. The reserved PHINET05 secondary NIC
+identity specifies requester 00:06.0, vector 66, and its own deterministic DMA
+owner and interrupt-remapping slot. The signed byte layout binds requester,
+vector, page counts, IOVA and restart scope; the closed profile derives owner
+and IRTE from that identity. Only the primary selected profile may reach device
+assignment; secondary translation context and IRTE remain absent. The actual
+primary interrupt-remap entry is derived from its selected profile, and DMA
+allocation/reclamation verifies the profile-specific owner and exact page count.
+Host signed fixtures reject substitution, altered resource fields, altered
+rights, role, epoch and image. They do not demonstrate a second device executing.
+All 53 existing VM tests remain required; concurrent storage/NIC, the second
+IRQ handler and independent runtime driver lifecycles remain unqualified.

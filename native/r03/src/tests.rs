@@ -484,3 +484,52 @@ fn network_echo_requires_exact_peer_sequence_checksum_and_challenge() {
     assert!(net::echo_request(&mut frame, &net::GUEST_MAC, &peer, &[], 2).is_err());
     assert!(net::echo_request(&mut frame, &net::GUEST_MAC, &peer, &[0; net::DATAGRAM + 1], 2).is_err());
 }
+
+#[test]
+fn signed_device_warrants_are_profile_bound_and_preserve_legacy_bytes() {
+    use image::DriverProfile::*;
+    let payload = b"driver fixture only";
+    let sign = |profile: image::DriverProfile| {
+        let mut raw = manifest(payload, 1);
+        raw[12..16].copy_from_slice(&image::DRIVER_IMAGE.to_le_bytes());
+        raw[64..72].copy_from_slice(&profile.resources().rights.to_le_bytes());
+        raw[72..76].fill(0);
+        raw[80..112].copy_from_slice(&profile.warrant());
+        seal(raw, b"PHI-IMAGE-V3\0\0\0\0")
+    };
+    let mut golden = [0; 32];
+    golden[..8].copy_from_slice(b"PHIDRV03");
+    golden[8..].copy_from_slice(&[
+        40,0,65,0,32,0,4,0,0,0,0,16,0,0,0,0,0,0,2,0,3,0,1,0,
+    ]);
+    assert_eq!(PrimaryBlock.warrant(), golden);
+    golden[..8].copy_from_slice(b"PHINET04");
+    assert_eq!(PrimaryNetwork.warrant(), golden);
+    golden[..8].copy_from_slice(b"PHINET05");
+    golden[8] = 48;
+    golden[10] = 66;
+    assert_eq!(SecondaryNetwork.warrant(), golden);
+    assert_ne!(PrimaryBlock.resources().dma_owner, SecondaryNetwork.resources().dma_owner);
+    assert_ne!(PrimaryBlock.resources().irte, SecondaryNetwork.resources().irte);
+    for profile in [PrimaryBlock, PrimaryNetwork, SecondaryNetwork] {
+        let raw = sign(profile);
+        for target in [PrimaryBlock, PrimaryNetwork, SecondaryNetwork] {
+            let actual = image::authenticate_driver(&raw, payload, &image::DEVELOPMENT_ROOT, target);
+            if profile == target {
+                assert_eq!(actual.unwrap().profile(), target);
+            } else {
+                assert_eq!(actual, Err(image::Error::Policy));
+            }
+        }
+        for offset in [12, 16, 64, 72, 80, 88, 90, 92, 94, 96, 104, 108, 110, 111] {
+            let mut bad = raw;
+            bad[offset] ^= 1;
+            let bad = seal(bad, b"PHI-IMAGE-V3\0\0\0\0");
+            assert!(image::authenticate_driver(&bad, payload, &image::DEVELOPMENT_ROOT, profile).is_err());
+        }
+        let mut bad = raw;
+        bad[191] ^= 1;
+        assert!(image::authenticate_driver(&bad, payload, &image::DEVELOPMENT_ROOT, profile).is_err());
+        assert!(image::authenticate_driver(&raw, b"altered", &image::DEVELOPMENT_ROOT, profile).is_err());
+    }
+}

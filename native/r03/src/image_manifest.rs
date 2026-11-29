@@ -155,26 +155,92 @@ pub fn authorize_rollback(
     })
 }
 
-/// Signed driver resource warrant. The kernel enforces this exact reference
-/// policy before any MMIO, DMA or interrupt authority is issued.
+/// Closed driver profiles. The secondary network profile describes a future
+/// admission path only; the current kernel cannot activate it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DriverProfile {
+    PrimaryBlock,
+    PrimaryNetwork,
+    SecondaryNetwork,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DriverResources {
+    pub requester: u16,
+    pub vector: u16,
+    pub dma_owner: u64,
+    pub device_id: u16,
+    pub rights: u64,
+    pub irte: u16,
+}
+impl DriverProfile {
+    pub const fn resources(self) -> DriverResources {
+        match self {
+            Self::PrimaryBlock => DriverResources {
+                requester: crate::dma_domains::REQUESTERS[0], vector: 65,
+                dma_owner: 900, device_id: 0x1042,
+                rights: MMIO | DMA | IRQ | BLOCK, irte: 0,
+            },
+            Self::PrimaryNetwork => DriverResources {
+                requester: crate::dma_domains::REQUESTERS[0], vector: 65,
+                dma_owner: 900, device_id: 0x1041,
+                rights: MMIO | DMA | IRQ | NETWORK, irte: 0,
+            },
+            Self::SecondaryNetwork => DriverResources {
+                requester: crate::dma_domains::REQUESTERS[1], vector: 66,
+                dma_owner: 901, device_id: 0x1041,
+                rights: MMIO | DMA | IRQ | NETWORK, irte: 1,
+            },
+        }
+    }
+    pub fn warrant(self) -> [u8; 32] {
+        let r = self.resources();
+        let mut p = [0; 32];
+        p[..8].copy_from_slice(match self {
+            Self::PrimaryBlock => b"PHIDRV03",
+            Self::PrimaryNetwork => b"PHINET04",
+            Self::SecondaryNetwork => b"PHINET05",
+        });
+        p[8..10].copy_from_slice(&r.requester.to_le_bytes());
+        p[10..12].copy_from_slice(&r.vector.to_le_bytes());
+        p[12..14].copy_from_slice(&(crate::protocol::DMA_PAGES as u16).to_le_bytes());
+        p[14..16].copy_from_slice(&4u16.to_le_bytes());
+        p[16..24].copy_from_slice(&crate::protocol::IOVA.to_le_bytes());
+        p[24..28].copy_from_slice(&((crate::protocol::DMA_PAGES * 4096) as u32).to_le_bytes());
+        p[28..30].copy_from_slice(&3u16.to_le_bytes());
+        p[30] = 1;
+        p
+    }
+}
+/// Validated profile of an authenticated driver image. Not a hardware grant.
+/// Only kernel admission can turn it into MMIO, DMA and IRQ authority.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DriverWarrant(DriverProfile);
+impl DriverWarrant {
+    pub fn profile(self) -> DriverProfile { self.0 }
+}
+/// Authenticate bytes and require an exact role, epoch, UID, rights and resource
+/// warrant before the kernel can consider the selected profile for admission.
+pub fn authenticate_driver(
+    raw: &[u8],
+    image: &[u8],
+    key: &[u8; 32],
+    profile: DriverProfile,
+) -> Result<DriverWarrant, Error> {
+    let m = authenticate(raw, image, key)?;
+    if m.kind != DRIVER_IMAGE || m.uid != 0 || m.epoch != 1
+        || m.rights != profile.resources().rights || m.identity != profile.warrant()
+    {
+        return Err(Error::Policy);
+    }
+    Ok(DriverWarrant(profile))
+}
+/// Historical wire identities remain byte-for-byte compatible.
 pub fn driver_policy() -> [u8; 32] {
-    let mut p = [0; 32];
-    p[..8].copy_from_slice(b"PHIDRV03");
-    p[8..10].copy_from_slice(&40u16.to_le_bytes());
-    p[10..12].copy_from_slice(&65u16.to_le_bytes());
-    p[12..14].copy_from_slice(&32u16.to_le_bytes());
-    p[14..16].copy_from_slice(&4u16.to_le_bytes());
-    p[16..24].copy_from_slice(&0x10000000u64.to_le_bytes());
-    p[24..28].copy_from_slice(&131072u32.to_le_bytes());
-    p[28..30].copy_from_slice(&3u16.to_le_bytes());
-    p[30] = 1;
-    p
+    DriverProfile::PrimaryBlock.warrant()
 }
 pub fn application_channel() -> [u8; 32] {
     hash(b"PhiKernel R0.3 application channel")
 }
 pub fn network_driver_policy() -> [u8; 32] {
-    let mut warrant = driver_policy();
-    warrant[..8].copy_from_slice(b"PHINET04");
-    warrant
+    DriverProfile::PrimaryNetwork.warrant()
 }
