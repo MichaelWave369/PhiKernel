@@ -276,16 +276,13 @@ impl Runtime {
         {
             fail("R03_BOOT_ROLE_MANIFEST");
         }
-        if role == 0
-            && manifest.identity
-                != if network() {
-                    signed::network_driver_policy()
-                } else {
-                    signed::driver_policy()
-                }
-        {
-            fail("R03_DRIVER_WARRANT");
-        }
+        let driver_warrant = if role == 0 {
+            Some(signed::authenticate_driver(
+                raw, image, &signed::DEVELOPMENT_ROOT, super::device::selected_profile(),
+            ).unwrap_or_else(|_| fail("R03_DRIVER_WARRANT")))
+        } else {
+            None
+        };
         if role == 7 && (!self.installer || super::boot_context::readonly()) {
             fail("BOOT_INSTALLER_ADMISSION");
         }
@@ -320,7 +317,8 @@ impl Runtime {
         };
         if role == 0 {
             self.device
-                .assign(&mut self.memory, &mut self.tasks[0].space, &mut self.iommu);
+                .assign(&mut self.memory, &mut self.tasks[0].space, &mut self.iommu,
+                    driver_warrant.unwrap_or_else(|| fail("R03_DRIVER_WARRANT")));
         }
         self.scheduler
             .admit(role)

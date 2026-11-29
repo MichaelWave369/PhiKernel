@@ -153,3 +153,38 @@ event documents ordering without treating multiple hardware records as multiple
 successful driver recoveries. Unexpected faults after replacement remain fatal.
 Historical receipts without the new event remain readable. All existing VM
 acceptance cases remain required; CI must validate the repair.
+
+### Device-specific warrant and interrupt identity candidate (post-#53)
+
+The active admission path now authenticates the image against a closed driver
+profile, including exact epoch, UID, rights and signed resource identity, and
+passes the validated warrant into hardware assignment. Legacy PHIDRV03 and
+PHINET04 identities remain unchanged. The reserved PHINET05 secondary NIC
+identity specifies requester 00:06.0, vector 66, and its own deterministic DMA
+owner and interrupt-remapping slot. The signed byte layout binds requester,
+vector, page counts, IOVA and restart scope; the closed profile derives owner
+and IRTE from that identity. Only the primary selected profile may reach device
+assignment; secondary translation context and IRTE remain absent. The actual
+primary interrupt-remap entry is derived from its selected profile, and DMA
+allocation/reclamation verifies the profile-specific owner and exact page count.
+Host signed fixtures reject substitution, altered resource fields, altered
+rights, role, epoch and image. They do not demonstrate a second device executing.
+All 53 existing VM tests remain required; concurrent storage/NIC, the second
+IRQ handler and independent runtime driver lifecycles remain unqualified.
+
+### Fault observation race repair (during #54)
+
+Exact head `0d284ea1` passed the Python, host and signed-warrant tests,
+ordinary network and CPU-driver-fault VM cases, but its network DMA-negative
+case stopped with R03_IOMMU_UNACCOUNTED_FAULT before recording the denied
+read. The [failed artifact](https://github.com/MichaelWave369/PhiKernel/actions/runs/46322036212/artifacts/15333804925)
+contains the raw panic, QEMU translation failure and separately labeled
+zero-filled DMA-negative frame. The scan-before-status observation is racy:
+a new fault can arrive after the scan and before the pending-bit read.
+The repair samples status on both sides of the record scan and retries a
+pending/no-record observation for at most 1024 scans, without acknowledging
+any record. Overflow is fatal even with a visible record, and unresolved
+pending state remains fatal. The existing reset, revoke, drain and readmit
+sequence and exact fault identity checks are unchanged. Host tests reproduce
+the interleaving and verify overflow and unresolved pending rejection; they
+are not VM evidence. Actual CI must confirm the diagnosis and repair.

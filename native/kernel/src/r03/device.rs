@@ -3,9 +3,12 @@
 use super::memory::{Memory, Space, NX, UC, WRITE};
 use crate::{emit, fail, io};
 use core::sync::atomic::{fence, Ordering};
-use phikernel_native_r03::{dma_domains, protocol as p};
+use phikernel_native_r03::{dma_domains, image_manifest::{DriverProfile, DriverWarrant}, protocol as p};
 pub const BDF: u16 = dma_domains::REQUESTERS[0];
-const DMA_OWNER: u64 = 900;
+pub fn selected_profile() -> DriverProfile {
+    if crate::MODE == "r03-network" { DriverProfile::PrimaryNetwork }
+    else { DriverProfile::PrimaryBlock }
+}
 const IOMMU_OWNER: u64 = 2;
 #[repr(C, align(4096))]
 struct Canary([u8; 4096]);
@@ -77,6 +80,7 @@ fn bar(bdf: u16, index: u8) -> u64 {
 }
 #[derive(Clone, Copy)]
 pub struct Device {
+    profile: DriverProfile,
     pub physical: [u64; 4],
     pub kernel: [u64; 4],
     pub multiplier: u32,
@@ -103,11 +107,12 @@ impl Device {
                 }
             }
         }
-        let id = if crate::MODE == "r03-network" {
-            0x1041u32
-        } else {
-            0x1042u32
-        };
+        let profile = selected_profile();
+        let resources = profile.resources();
+        if resources.requester != BDF || resources.vector != 65 || resources.irte != 0 {
+            fail("R03_DEVICE_PROFILE_DENIED");
+        }
+        let id = resources.device_id as u32;
         if pci(BDF, 0) != ((id << 16) | 0x1af4) {
             fail("R03_MODERN_BLOCK_ID");
         }
@@ -187,6 +192,7 @@ impl Device {
         }
         emit("r03_pci_device",format_args!(",\"bdf\":{},\"vendor\":6900,\"device_id\":{},\"root_functions\":{},\"mmio_pages\":4,\"msix_table_private\":true",BDF,id,functions));
         Self {
+            profile,
             physical,
             kernel,
             multiplier,
@@ -202,7 +208,15 @@ impl Device {
         memory: &mut Memory,
         space: &mut Space,
         iommu: &mut Iommu,
+        warrant: DriverWarrant,
     ) -> p::DeviceInfo {
+        if warrant.profile() != self.profile || self.profile != selected_profile() {
+            fail("R03_DEVICE_WARRANT_MISMATCH");
+        }
+        let resources = self.profile.resources();
+        if memory.owned(resources.dma_owner) != 0 {
+            fail("R03_DEVICE_DMA_OWNER_BUSY");
+        }
         if self.live {
             fail("R03_DEVICE_DOUBLE_OWNER");
         }
@@ -215,12 +229,15 @@ impl Device {
                 .unwrap();
         }
         for i in 0..p::DMA_PAGES {
-            self.dma[i] = memory.page(DMA_OWNER);
+            self.dma[i] = memory.page(resources.dma_owner);
             memory
                 .map_user(space, p::DMA + i as u64 * 4096, self.dma[i], WRITE | NX)
                 .unwrap();
         }
-        iommu.bind(BDF, self.generation as u16, &self.dma);
+        if memory.owned(resources.dma_owner) != p::DMA_PAGES {
+            fail("R03_DEVICE_DMA_OWNER_COUNT");
+        }
+        iommu.bind(resources.requester, self.generation as u16, &self.dma);
         unsafe {
             write32(self.msix + 12, 1);
             write32(self.msix, 0xfee00010);
@@ -275,7 +292,10 @@ impl Device {
             fail("R03_DEVICE_REVOKE_READBACK");
         }
         iommu.unbind(BDF, self.generation as u16);
-        let pages = memory.release_owner(DMA_OWNER);
+        let pages = memory.release_owner(self.profile.resources().dma_owner);
+        if pages != p::DMA_PAGES {
+            fail("R03_DEVICE_DMA_RECLAIM_COUNT");
+        }
         self.dma = [0; p::DMA_PAGES];
         self.live = false;
         emit("r03_device_revoke",format_args!(",\"bdf\":{},\"generation\":{},\"dma_pages_reclaimed\":{},\"bus_master_disabled\":true,\"translations_invalidated\":true",BDF,self.generation,pages));
@@ -322,8 +342,10 @@ impl Iommu {
         let irt = memory.page(IOMMU_OWNER);
         unsafe {
             write64(root, context | 1);
-            write64(irt, 1 | (65 << 16));
-            write64(irt + 8, BDF as u64 | (1 << 18));
+            let route = selected_profile().resources();
+            // Only primary IRTE 0 is present. The secondary entry remains zero.
+            write64(irt + route.irte as u64 * 16, 1 | ((route.vector as u64) << 16));
+            write64(irt + route.irte as u64 * 16 + 8, route.requester as u64 | (1 << 18));
             write32(base + 0x38, 1 << 31);
             write64(base + 0x20, root);
         }
@@ -452,15 +474,17 @@ impl Iommu {
         // requester is still live permits another fault from the same DMA
         // operation to be recorded and misattributed to its replacement.
         let (offset, count) = self.fault_slots();
-        for i in 0..count {
-            if let Some(fault) = self.fault_at(offset + i * 16) {
-                return Some(fault);
-            }
+        // Status can become pending after the record scan. Rescan without
+        // acknowledgement rather than mistaking that transition for a lost
+        // record. Overflow and unresolved pending state still fail closed.
+        match dma_domains::poll_fault(
+            || unsafe { read32(self.base + 0x34) },
+            || (0..count).find_map(|i| self.fault_at(offset + i * 16)),
+        ) {
+            Ok(record) => record,
+            Err(dma_domains::FaultPollError::Overflow) => fail("R03_IOMMU_FAULT_OVERFLOW"),
+            Err(dma_domains::FaultPollError::Unaccounted) => fail("R03_IOMMU_UNACCOUNTED_FAULT"),
         }
-        if unsafe { read32(self.base + 0x34) } & 3 != 0 {
-            fail("R03_IOMMU_UNACCOUNTED_FAULT");
-        }
-        None
     }
     pub fn drain_retired_fault(&self, expected: (u16, u64, u8)) -> u64 {
         // Caller has already reset the retired device, disabled bus master
