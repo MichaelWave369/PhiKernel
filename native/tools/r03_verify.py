@@ -38,6 +38,8 @@ FIELDS = {
     "r04_dmar_dual": "register_base:i segment:i include_all:b primary_scoped:b secondary_scoped:b",
     "r03_pci_device": "bdf:i vendor:i device_id:i root_functions:i mmio_pages:i msix_table_private:b",
     "r04_secondary_denied": "stage:i bdf:i vendor:i device_id:i slots:i reset:b bus_master_disabled:b msix_disabled:b context_absent:b irte_absent:b dma_pages:i driver_admitted:b",
+    "r04_secondary_stage": "bdf:i slot:i owner:i root:i entry:i pages:i rights:i uid:i epoch:i image_sha256:s manifest_sha256:s signature_verified:b substitution_denied:b tamper_denied:b mmio_mapped:b dma_mapped:b scheduled:b",
+    "r04_secondary_stage_release": "owner:i root:i pages_reclaimed:i owner_pages:i scheduled:b",
     "r03_iommu": "register_base:i cap:i ecap:i translation_enabled:b interrupt_remapping:b compatibility_interrupts:b address_bits:i default_deny:b",
     "r03_device_grant": "bdf:i owner:i generation:i dma_pages:i iova:i irq:i iommu:b interrupt_remapping:b",
     "r03_irte_publish": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
@@ -80,6 +82,29 @@ def require(condition: bool, reason: str) -> None:
         raise ValueError(reason)
 
 
+def verify_secondary_stage(stage: dict, release: dict, expected: dict | None) -> None:
+    require(
+        expected is not None
+        and (stage["bdf"], stage["slot"], stage["owner"], stage["rights"],
+             stage["uid"], stage["epoch"]) == (48, 8, 108, 71, 0, 1)
+        and expected["rights"] == 71 and expected["uid"] == 0
+        and stage["image_sha256"] == expected["image_sha256"]
+        and stage["manifest_sha256"] == expected["manifest_sha256"]
+        and stage["root"] > 0 and stage["root"] % 4096 == 0
+        and 0x401000 <= stage["entry"] < 0xB00000
+        and 0 < stage["pages"] <= 2048
+        and all(stage[k] is True for k in ("signature_verified", "substitution_denied", "tamper_denied"))
+        and all(stage[k] is False for k in ("mmio_mapped", "dma_mapped", "scheduled")),
+        "invalid secondary signed staging receipt",
+    )
+    require(
+        release["owner"] == stage["owner"] and release["root"] == stage["root"]
+        and release["pages_reclaimed"] == stage["pages"] and release["owner_pages"] == 0
+        and release["scheduled"] is False and stage["seq"] < release["seq"],
+        "invalid secondary staging reclamation",
+    )
+
+
 def verify(
     raw: str,
     manifest: dict,
@@ -92,6 +117,7 @@ def verify(
     network_profile: bool = False,
     require_qi: bool = False,
     dual_discovery: bool = False,
+    require_secondary_stage: bool = False,
 ) -> list[dict]:
     require(
         type(network_profile) is bool
@@ -269,6 +295,23 @@ def verify(
                 "secondary denial checkpoint order")
     else:
         require(not secondary and not by_name.get("r04_dmar_dual"), "unexpected dual topology evidence")
+    if require_secondary_stage or by_name.get("r04_secondary_stage") or by_name.get("r04_secondary_stage_release"):
+        require(dual_discovery, "secondary staging outside dual discovery")
+        stage = one("r04_secondary_stage")
+        release = one("r04_secondary_stage_release")
+        expected = manifest["native_services"].get("secondarydriver")
+        verify_secondary_stage(stage, release, expected)
+        admits = by_name.get("r03_process_admit", [])
+        finishes = by_name.get("r03_process_finish", [])
+        require(bool(admits) and bool(finishes)
+                and all(e["slot"] < 8 and e["pid"] != stage["owner"] and e["root"] != stage["root"]
+                        for e in admits if e["seq"] < release["seq"])
+                and all(e["slot"] < 8 and e["pid"] != stage["owner"] for e in finishes)
+                and all(e["root"] != stage["root"] for e in by_name.get("r03_image_activate", []))
+                and secondary[0]["seq"] < min(e["seq"] for e in by_name["r03_device_grant"])
+                < stage["seq"] < one("r03_services_start")["seq"]
+                and max(e["seq"] for e in finishes) < release["seq"] < secondary[1]["seq"],
+                "secondary staging overlaps live authority or has invalid lifetime")
     services = one("r03_services_start")
     require(
         services["case"] == case_numbers[case]

@@ -10,6 +10,10 @@ use phikernel_native_r03::{driver_lifecycle, fs::hash, image_manifest as signed,
 const COUNT: usize = if matches!(crate::MODE.as_bytes(), b"r03-dual-discovery") { 10 } else { 8 };
 static mut UPDATE_IMAGE: [u8; 65536] = [0; 65536];
 const DRIVER: &[u8] = include_bytes!(env!("PHI3_DRIVER"));
+#[cfg(phikernel_secondary_stage)]
+const SECONDARY_DRIVER: &[u8] = include_bytes!(env!("PHI3_SECONDARYDRIVER"));
+#[cfg(phikernel_secondary_stage)]
+const SECONDARY_MANIFEST: &[u8] = include_bytes!(env!("PHI3_SECONDARYDRIVER_MANIFEST"));
 const INSTALLER: &[u8] = include_bytes!(env!("PHI3_INSTALLER"));
 const INSTALLER_MANIFEST: &[u8] = include_bytes!(env!("PHI3_INSTALLER_MANIFEST"));
 const STORAGE: &[u8] = include_bytes!(env!("PHI3_STORAGE"));
@@ -102,6 +106,8 @@ pub struct Runtime {
     pub memory: Memory,
     device: Device,
     secondary: Option<Device>,
+    #[cfg(phikernel_secondary_stage)]
+    secondary_stage: Option<Space>,
     iommu: Iommu,
     tasks: [Task; COUNT],
     scheduler: Scheduler<COUNT>,
@@ -200,6 +206,8 @@ impl Runtime {
             memory,
             device,
             secondary,
+            #[cfg(phikernel_secondary_stage)]
+            secondary_stage: None,
             iommu,
             tasks: [Task::EMPTY; COUNT],
             scheduler: Scheduler::new(),
@@ -373,6 +381,87 @@ impl Runtime {
         emit("r04_secondary_denied", format_args!(
             ",\"stage\":{},\"bdf\":48,\"vendor\":6900,\"device_id\":4161,\"slots\":{},\"reset\":true,\"bus_master_disabled\":true,\"msix_disabled\":true,\"context_absent\":true,\"irte_absent\":true,\"dma_pages\":0,\"driver_admitted\":false", stage, COUNT));
     }
+    /// Authenticate the actual secondary NIC ELF, prepare its owned address
+    /// space, but do not publish any scheduler, IPC or device capability.
+    #[cfg(phikernel_secondary_stage)]
+    fn stage_secondary(&mut self) {
+        use signed::DriverProfile::*;
+        let pid = 108;
+        let profile = SecondaryNetwork;
+        if crate::MODE != "r03-dual-discovery" || self.secondary_stage.is_some()
+            || self.tasks[8].pid != 0 || self.scheduler.states[8] != State::Empty
+            || self.memory.owned(pid) != 0 || !self.device.live
+            || !self.secondary.as_ref().is_some_and(Device::dormant_secondary)
+            || !self.iommu.secondary_absent()
+        {
+            fail("R04_SECONDARY_STAGE_STATE");
+        }
+        let warrant = signed::authenticate_driver(SECONDARY_MANIFEST, SECONDARY_DRIVER,
+            &signed::DEVELOPMENT_ROOT, profile)
+            .unwrap_or_else(|_| fail("R04_SECONDARY_STAGE_SIGNATURE"));
+        let manifest = signed::authenticate(SECONDARY_MANIFEST, SECONDARY_DRIVER, &signed::DEVELOPMENT_ROOT)
+            .unwrap_or_else(|_| fail("R04_SECONDARY_STAGE_SIGNATURE"));
+        if warrant.profile() != profile
+            || signed::authenticate_driver(SECONDARY_MANIFEST, SECONDARY_DRIVER,
+                &signed::DEVELOPMENT_ROOT, PrimaryNetwork).is_ok()
+            || signed::authenticate_driver(SECONDARY_MANIFEST, SECONDARY_DRIVER,
+                &signed::DEVELOPMENT_ROOT, PrimaryBlock).is_ok()
+            || signed::authenticate_driver(MANIFESTS[0], DRIVER,
+                &signed::DEVELOPMENT_ROOT, profile).is_ok()
+        {
+            fail("R04_SECONDARY_STAGE_SUBSTITUTION");
+        }
+        let mut tampered = [0u8; 192];
+        if SECONDARY_MANIFEST.len() != tampered.len() { fail("R04_SECONDARY_STAGE_SIGNATURE"); }
+        tampered.copy_from_slice(SECONDARY_MANIFEST);
+        tampered[191] ^= 1;
+        if signed::authenticate_driver(&tampered, SECONDARY_DRIVER,
+            &signed::DEVELOPMENT_ROOT, profile).is_ok()
+        {
+            fail("R04_SECONDARY_STAGE_TAMPER");
+        }
+        let before = self.memory.allocated();
+        let space = self.memory.create(pid, SECONDARY_DRIVER)
+            .unwrap_or_else(|_| fail("R04_SECONDARY_STAGE_ELF"));
+        let pages = self.memory.owned(pid);
+        if pages == 0 || self.memory.allocated() != before + pages
+            || space.owner != pid || space.root == self.memory.root
+            || self.tasks.iter().any(|task| task.pid != 0 && task.space.root == space.root)
+            || self.memory.validate(&space, space.entry, 1, false).is_err()
+            || self.memory.validate(&space, space.entry, 1, true).is_ok()
+            || (0..4).any(|i| self.memory.validate(&space, p::MMIO + i * 4096, 1, false).is_ok())
+            || (0..p::DMA_PAGES).any(|i| self.memory.validate(&space, p::DMA + i as u64 * 4096, 1, false).is_ok())
+            || !self.iommu.secondary_absent() || self.memory.owned(901) != 0
+        {
+            fail("R04_SECONDARY_STAGE_ISOLATION");
+        }
+        self.secondary_stage = Some(space);
+        emit("r04_secondary_stage", format_args!(
+            ",\"bdf\":48,\"slot\":8,\"owner\":{},\"root\":{},\"entry\":{},\"pages\":{},\"rights\":{},\"uid\":{},\"epoch\":{},\"image_sha256\":\"{}\",\"manifest_sha256\":\"{}\",\"signature_verified\":true,\"substitution_denied\":true,\"tamper_denied\":true,\"mmio_mapped\":false,\"dma_mapped\":false,\"scheduled\":false",
+            pid, space.root, space.entry, pages, manifest.rights, manifest.uid, manifest.epoch,
+            Hex(hash(SECONDARY_DRIVER)), Hex(hash(SECONDARY_MANIFEST))));
+    }
+    #[cfg(phikernel_secondary_stage)]
+    fn release_secondary_stage(&mut self) {
+        let space = self.secondary_stage.take().unwrap_or_else(|| fail("R04_SECONDARY_STAGE_MISSING"));
+        if self.tasks[8].pid != 0 || self.scheduler.states[8] != State::Empty
+            || !self.iommu.secondary_absent() || self.memory.owned(901) != 0
+            || !self.secondary.as_ref().is_some_and(Device::dormant_secondary)
+        {
+            fail("R04_SECONDARY_STAGE_AUTHORITY_LEAK");
+        }
+        let before = self.memory.allocated();
+        let pages = self.memory.owned(space.owner);
+        let reclaimed = self.memory.release_owner(space.owner);
+        if pages == 0 || reclaimed != pages || self.memory.owned(space.owner) != 0
+            || self.memory.allocated() + reclaimed != before
+        {
+            fail("R04_SECONDARY_STAGE_RECLAIM");
+        }
+        emit("r04_secondary_stage_release", format_args!(
+            ",\"owner\":{},\"root\":{},\"pages_reclaimed\":{},\"owner_pages\":0,\"scheduled\":false",
+            space.owner, space.root, reclaimed));
+    }
     pub fn initialize(&mut self) {
         self.verify_secondary_denial(0);
         for i in [0, 1, 2, 3, 4, 6] {
@@ -381,6 +470,8 @@ impl Runtime {
         if self.installer {
             self.admit(7);
         }
+        #[cfg(phikernel_secondary_stage)]
+        self.stage_secondary();
         emit("r03_services_start",format_args!(",\"case\":{},\"processes\":{},\"kernel_handles_files\":false,\"kernel_drives_block_queue\":false,\"models_privileged\":false",self.case,6+self.installer as usize));
     }
     fn returned(&self, i: usize) -> *const arch::Return {
@@ -1553,6 +1644,8 @@ impl Runtime {
                 self.finish(i, false, "OPERATOR_VM_TEARDOWN");
             }
         }
+        #[cfg(phikernel_secondary_stage)]
+        self.release_secondary_stage();
         if self.memory.allocated() != self.baseline
             || self.primary_irq.is_some() || !self.irq_routes.empty()
             || self.restart_fence.is_some() || !self.drivers.closed()

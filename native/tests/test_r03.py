@@ -97,5 +97,30 @@ class R03HostTests(unittest.TestCase):
                 disposable(path)
 
 
+class SecondaryStageTests(unittest.TestCase):
+    def test_secondary_stage_rejects_substituted_identity_authority_and_leaks(self):
+        from r03_verify import verify_secondary_stage
+        expected = {"rights": 71, "uid": 0, "image_sha256": "a"*64, "manifest_sha256": "b"*64}
+        stage = dict(bdf=48, slot=8, owner=108, rights=71, uid=0, epoch=1,
+                     image_sha256="a"*64, manifest_sha256="b"*64, root=4096,
+                     entry=0x401000, pages=20, signature_verified=True,
+                     substitution_denied=True, tamper_denied=True, mmio_mapped=False,
+                     dma_mapped=False, scheduled=False, seq=10)
+        release = dict(owner=108, root=4096, pages_reclaimed=20, owner_pages=0,
+                       scheduled=False, seq=20)
+        verify_secondary_stage(stage, release, expected)
+        for key, value in (("bdf",40), ("slot",0), ("owner",100), ("rights",15),
+                           ("manifest_sha256","c"*64), ("signature_verified",False),
+                           ("substitution_denied",False), ("tamper_denied",False),
+                           ("mmio_mapped",True), ("dma_mapped",True), ("scheduled",True)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify_secondary_stage(dict(stage, **{key:value}), release, expected)
+        for key, value in (("owner_pages",1), ("pages_reclaimed",19), ("root",8192), ("seq",9)):
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                verify_secondary_stage(stage, dict(release, **{key:value}), expected)
+        with self.assertRaises(ValueError):
+            verify_secondary_stage(stage, release, None)
+
+
 if __name__ == "__main__":
     unittest.main()

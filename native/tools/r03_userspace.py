@@ -39,7 +39,10 @@ def sign_manifest(
     return bytes(value) + private.sign(b"PHI-IMAGE-V3\0\0\0\0" + value)
 
 
-def build_services(destination: Path, config: Path, *, network: bool = False) -> dict:
+def build_services(destination: Path, config: Path, *, network: bool = False,
+                   secondary: bool = False) -> dict:
+    if network and secondary:
+        raise ValueError("secondary staging requires the block-primary profile")
     destination = destination.resolve()
     destination.mkdir(parents=True, exist_ok=True)
     repository = NATIVE.parent
@@ -116,6 +119,8 @@ def build_services(destination: Path, config: Path, *, network: bool = False) ->
             (role, kind, grants.get(role, rights), uid)
             for role, kind, rights, uid in roles
         ]
+    if secondary:
+        roles.append(("secondarydriver", 3, 71, 0))
     result = {}
     for role, kind, rights, uid in roles:
         binary = (
@@ -123,6 +128,8 @@ def build_services(destination: Path, config: Path, *, network: bool = False) ->
             / "cargo/x86_64-unknown-none/release"
             / ("phi3-probe" if role in ("compute", "hardwareprobe") else "phi3-" + role)
         )
+        if role == "secondarydriver":
+            binary = destination / "cargo/x86_64-unknown-none/release/phi3-netdriver"
         if network and role in ("driver", "storage", "client", "probe"):
             name = {
                 "driver": "netdriver",
@@ -142,6 +149,10 @@ def build_services(destination: Path, config: Path, *, network: bool = False) ->
         if role == "driver":
             identity = (b"PHINET04" if network else b"PHIDRV03") + struct.pack(
                 "<HHHHQIHBB", 40, 65, 32, 4, 0x10000000, 131072, 3, 1, 0
+            )
+        elif role == "secondarydriver":
+            identity = b"PHINET05" + struct.pack(
+                "<HHHHQIHBB", 48, 66, 32, 4, 0x10000000, 131072, 3, 1, 0
             )
         elif role.startswith("application"):
             identity = hashlib.sha256(b"PhiKernel R0.3 application channel").digest()
