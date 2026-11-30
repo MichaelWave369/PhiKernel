@@ -108,6 +108,12 @@ jobs:
             --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd --swtpm /usr/bin/swtpm
       - name: Export bounded authority-free R0.3 observation
         run: python native/tools/r03_observation.py --suite native/out/ci-r03 --output native/out/ci-r03/observation-v3.json
+      - name: Execute two-device discovery and secondary-denial cases
+        run: |
+          python native/tools/dual_discovery_suite.py --out native/out/ci-dual-discovery \
+            --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
       - name: Preserve exact source, images, raw logs and disposable data snapshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -127,6 +133,13 @@ jobs:
             native/out/ci-r03/**/rollback-ticket.bin
             native/out/ci-r03/*.img
             native/out/ci-r03/**/licenses/**
+            native/out/ci-dual-discovery/**/*.json
+            native/out/ci-dual-discovery/**/*.log
+            native/out/ci-dual-discovery/**/qemu.stdout
+            native/out/ci-dual-discovery/**/qemu.stderr
+            native/out/ci-dual-discovery/**/BOOTX64.EFI
+            native/out/ci-dual-discovery/**/phikernel.img
+            native/out/ci-dual-discovery/*.img
 
   authenticated-kernel-reference:
     runs-on: ubuntu-24.04

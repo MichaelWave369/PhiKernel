@@ -24,7 +24,7 @@ pub fn start(map: MemoryMap<'static>) -> ! {
         arch::guard_probe(guard);
     }
     let physical = platform::dmar();
-    let device = device::Device::discover(memory);
+    let (device, secondary) = device::Device::discover(memory);
     let iommu = device::Iommu::new(memory, physical);
     arch::install_device_irqs();
     let runtime = unsafe {
@@ -32,6 +32,7 @@ pub fn start(map: MemoryMap<'static>) -> ! {
         p.write(runtime::Runtime::new(
             core::ptr::read(memory),
             device,
+            secondary,
             iommu,
         ));
         &mut *p

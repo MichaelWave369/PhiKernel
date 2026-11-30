@@ -325,3 +325,21 @@ next milestone is a separate expanded-capacity native profile with two
 actual driver slots, independent hardware discovery and signed service
 admission. Existing 53 VM gates remain mandatory. No secondary device,
 DMA grant or IRQ route is enabled by this candidate.
+
+### Expanded combined-topology discovery candidate (post-#60)
+
+The explicit r03-dual-discovery build has ten scheduler slots, retaining
+historical primary roles and reserving slots eight and nine without admitting
+either. It discovers actual modern VirtIO block 00:05.0 and NIC 00:06.0 in
+one QEMU guest, validates separate MMIO and MSI-X page sets, and requires an
+include-all DMAR unit for the bounded reference topology. The NIC is reset
+and bus mastering and MSI-X remain disabled. Before service admission and
+after teardown the kernel checks the secondary context, IRTE, DMA leaf
+entries, memory owner, lifecycle and reserved slots are absent/empty.
+The host verifier requires both ordered denial checkpoints, exact identity,
+primary storage and DMA fault recovery evidence. No secondary device grant
+or user-mode NIC execution is permitted. Two new actual VM cases (format
+and DMA fault) are required separately from the existing 53. An isolated
+inherited socketpair supplies the inert NIC backend; no host network
+forwarding. Existing reference modes retain eight slots and their exact
+contracts. Combined topology is not simultaneous I/O qualification.

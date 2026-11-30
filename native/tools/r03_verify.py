@@ -36,6 +36,7 @@ FIELDS = {
     "r03_dmar_scope": "kind:i bytes:i start_bus:i device:i function:i",
     "r03_acpi_dmar": "table:i register_base:i segment:i include_all:b device_scoped:b bdf:i checksum_valid:b",
     "r03_pci_device": "bdf:i vendor:i device_id:i root_functions:i mmio_pages:i msix_table_private:b",
+    "r04_secondary_denied": "stage:i bdf:i vendor:i device_id:i slots:i reset:b bus_master_disabled:b msix_disabled:b context_absent:b irte_absent:b dma_pages:i driver_admitted:b",
     "r03_iommu": "register_base:i cap:i ecap:i translation_enabled:b interrupt_remapping:b compatibility_interrupts:b address_bits:i default_deny:b",
     "r03_device_grant": "bdf:i owner:i generation:i dma_pages:i iova:i irq:i iommu:b interrupt_remapping:b",
     "r03_irte_publish": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
@@ -89,6 +90,7 @@ def verify(
     boot_profile: str | None = None,
     network_profile: bool = False,
     require_qi: bool = False,
+    dual_discovery: bool = False,
 ) -> list[dict]:
     require(
         type(network_profile) is bool
@@ -115,6 +117,10 @@ def verify(
     )
     if network_profile:
         modes = ("r03-network",)
+    if dual_discovery:
+        require(not network_profile and boot_profile is None and case in ("format", "dma-fault") and require_qi,
+                "invalid dual discovery profile")
+        modes = ("r03-dual-discovery",)
     require(
         case in case_numbers and manifest["mode"] in modes,
         "wrong reference case",
@@ -225,6 +231,21 @@ def verify(
         and device["msix_table_private"] is True,
         "wrong isolated device",
     )
+    secondary = by_name.get("r04_secondary_denied", [])
+    if dual_discovery:
+        require(len(secondary) == 2 and [e["stage"] for e in secondary] == [0, 1],
+                "missing secondary denial checkpoints")
+        require(one("r03_acpi_dmar")["include_all"] is True, "dual topology lacks inclusive DMAR scope")
+        require(all(e["bdf"] == 48 and e["vendor"] == 6900 and e["device_id"] == 4161
+                    and e["slots"] == 10 and e["dma_pages"] == 0 and e["driver_admitted"] is False
+                    and all(e[k] is True for k in ("reset", "bus_master_disabled", "msix_disabled", "context_absent", "irte_absent"))
+                    for e in secondary), "secondary requester authority leaked")
+        require(iommu["seq"] < secondary[0]["seq"] < one("r03_services_start")["seq"]
+                and secondary[0]["seq"] < min(e["seq"] for e in by_name["r03_device_grant"])
+                and max(e["seq"] for e in by_name["r03_device_revoke"]) < secondary[1]["seq"] < one("r03_complete")["seq"],
+                "secondary denial checkpoint order")
+    else:
+        require(not secondary, "unexpected dual topology evidence")
     services = one("r03_services_start")
     require(
         services["case"] == case_numbers[case]
@@ -500,7 +521,7 @@ def verify(
         and accounting["idle_ticks"] == idle
         and accounting["total_ticks"] == ticks == end["ticks"]
         and sum(cpu.values()) + idle == ticks
-        and accounting["max_ready_wait"] <= accounting["starvation_bound"] == 8,
+        and accounting["max_ready_wait"] <= accounting["starvation_bound"] == (10 if dual_discovery else 8),
         "accounting or starvation bound mismatch",
     )
     require(

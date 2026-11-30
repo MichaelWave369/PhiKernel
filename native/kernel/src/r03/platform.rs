@@ -138,6 +138,9 @@ pub fn dmar() -> u64 {
                     at += length;
                     continue;
                 }
+                if crate::MODE == "r03-dual-discovery" && !include_all {
+                    fail("R04_DMAR_DUAL_SCOPE_REQUIRED");
+                }
                 let base = u64::from_le_bytes(data[at + 8..at + 16].try_into().unwrap());
                 if base == 0 || base & 4095 != 0 {
                     fail("R03_DMAR_BASE");

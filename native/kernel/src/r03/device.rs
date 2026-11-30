@@ -86,6 +86,7 @@ pub struct Device {
     pub multiplier: u32,
     msix: u64,
     msix_pba: u64,
+    private_pages: [u64; 6],
     msix_layout: irq_routes::MsixLayout,
     msix_cap: u8,
     pub generation: u64,
@@ -93,7 +94,7 @@ pub struct Device {
     pub live: bool,
 }
 impl Device {
-    pub fn discover(memory: &mut Memory) -> Self {
+    pub fn discover(memory: &mut Memory) -> (Self, Option<Self>) {
         let mut functions = 0;
         for slot in 0..32 {
             for function in 0..8 {
@@ -109,16 +110,34 @@ impl Device {
                 }
             }
         }
-        let profile = selected_profile();
+        let primary = Self::discover_profile(memory, selected_profile(), functions);
+        let secondary = if crate::MODE == "r03-dual-discovery" {
+            let nic = Self::discover_profile(memory, DriverProfile::SecondaryNetwork, functions);
+            if primary.private_pages.iter().any(|page| nic.private_pages.contains(page))
+                || nic.physical.iter().enumerate().any(|(i, page)| nic.physical[..i].contains(page))
+            {
+                fail("R04_CROSS_DEVICE_MMIO_ALIAS");
+            }
+            // No secondary hardware authority is granted by discovery.
+            let bdf = DriverProfile::SecondaryNetwork.resources().requester;
+            pci16(bdf, nic.msix_cap + 2, ((pci(bdf, nic.msix_cap) >> 16) as u16 | 0x4000) & !0x8000);
+            Some(nic)
+        } else { None };
+        (primary, secondary)
+    }
+    fn discover_profile(memory: &mut Memory, profile: DriverProfile, functions: usize) -> Self {
         let resources = profile.resources();
-        if resources.requester != BDF || resources.vector != 65 || resources.irte != 0 {
+        let bdf = resources.requester;
+        if profile != selected_profile()
+            && !(crate::MODE == "r03-dual-discovery" && profile == DriverProfile::SecondaryNetwork)
+        {
             fail("R03_DEVICE_PROFILE_DENIED");
         }
         let id = resources.device_id as u32;
-        if pci(BDF, 0) != ((id << 16) | 0x1af4) {
+        if pci(bdf, 0) != ((id << 16) | 0x1af4) {
             fail("R03_MODERN_BLOCK_ID");
         }
-        let mut cap = byte(BDF, 0x34) & !3;
+        let mut cap = byte(bdf, 0x34) & !3;
         let mut seen = [false; 64];
         let mut physical = [0u64; 4];
         let mut multiplier = 0;
@@ -134,14 +153,14 @@ impl Device {
                 fail("R03_PCI_CAP_CHAIN");
             }
             seen[(cap / 4) as usize] = true;
-            let kind = byte(BDF, cap);
+            let kind = byte(bdf, cap);
             if kind == 9 {
                 if cap > 240 {
                     fail("R03_PCI_CAP_BOUNDS");
                 }
-                let length = byte(BDF, cap + 2);
-                let cfg = byte(BDF, cap + 3);
-                let index = byte(BDF, cap + 4);
+                let length = byte(bdf, cap + 2);
+                let cfg = byte(bdf, cap + 3);
+                let index = byte(bdf, cap + 4);
                 if (1..=4).contains(&cfg) {
                     if length < 16
                         || cap as usize + length as usize > 256
@@ -149,19 +168,19 @@ impl Device {
                     {
                         fail("R03_VIRTIO_CAP");
                     }
-                    let offset = pci(BDF, cap + 8) as u64;
-                    let bytes = pci(BDF, cap + 12) as u64;
+                    let offset = pci(bdf, cap + 8) as u64;
+                    let bytes = pci(bdf, cap + 12) as u64;
                     if offset & 4095 != 0 || bytes < 4 {
                         fail("R03_MMIO_PAGE_SCOPE");
                     }
-                    physical[cfg as usize - 1] = bar(BDF, index)
+                    physical[cfg as usize - 1] = bar(bdf, index)
                         .checked_add(offset)
                         .unwrap_or_else(|| fail("R03_BAR_OVERFLOW"));
                     if cfg == 2 {
                         if length < 20 {
                             fail("R03_NOTIFY_CAP");
                         }
-                        multiplier = pci(BDF, cap + 16);
+                        multiplier = pci(bdf, cap + 16);
                     }
                 }
             } else if kind == 0x11 {
@@ -169,19 +188,19 @@ impl Device {
                     fail("R03_MSIX_CAP_BOUNDS");
                 }
                 msix_cap = cap;
-                let control = (pci(BDF, cap) >> 16) as u16;
+                let control = (pci(bdf, cap) >> 16) as u16;
                 msix_entries = (control as usize & 0x7ff) + 1;
-                let table = pci(BDF, cap + 4);
-                let pba = pci(BDF, cap + 8);
-                msix = bar(BDF, (table & 7) as u8)
+                let table = pci(bdf, cap + 4);
+                let pba = pci(bdf, cap + 8);
+                msix = bar(bdf, (table & 7) as u8)
                     .checked_add(table as u64 & !7)
                     .unwrap_or_else(|| fail("R03_MSIX_TABLE_OVERFLOW"));
-                msix_pba = bar(BDF, (pba & 7) as u8)
+                msix_pba = bar(bdf, (pba & 7) as u8)
                     .checked_add(pba as u64 & !7)
                     .unwrap_or_else(|| fail("R03_MSIX_PBA_OVERFLOW"));
-                pci16(BDF, cap + 2, control | 0x4000);
+                pci16(bdf, cap + 2, control | 0x4000);
             }
-            cap = byte(BDF, cap + 1) & !3;
+            cap = byte(bdf, cap + 1) & !3;
         }
         if physical.iter().any(|&v| v == 0) || msix == 0 || multiplier == 0 {
             fail("R03_DEVICE_CAPABILITIES");
@@ -192,17 +211,20 @@ impl Device {
         }
         let msix_layout = irq_routes::msix_layout(msix, msix_pba, msix_entries, &physical)
             .unwrap_or_else(|| fail("R03_MSIX_PRIVATE_LAYOUT"));
+        let private_pages = [physical[0], physical[1], physical[2], physical[3], msix & !4095, msix_pba & !4095];
         let msix = memory.mmio(msix);
         let msix_pba = memory.mmio(msix_pba);
-        let command = pci(BDF, 4) as u16;
-        pci16(BDF, 4, (command | 2 | (1 << 10)) & !4);
+        let command = pci(bdf, 4) as u16;
+        pci16(bdf, 4, (command | 2 | (1 << 10)) & !4);
         unsafe {
             write8(kernel[0] + 20, 0);
         }
         if unsafe { read8(kernel[0] + 20) } != 0 {
             fail("R03_DEVICE_RESET");
         }
-        emit("r03_pci_device",format_args!(",\"bdf\":{},\"vendor\":6900,\"device_id\":{},\"root_functions\":{},\"mmio_pages\":4,\"msix_table_private\":true",BDF,id,functions));
+        if profile != DriverProfile::SecondaryNetwork {
+            emit("r03_pci_device",format_args!(",\"bdf\":{},\"vendor\":6900,\"device_id\":{},\"root_functions\":{},\"mmio_pages\":4,\"msix_table_private\":true",bdf,id,functions));
+        }
         Self {
             profile,
             physical,
@@ -210,6 +232,7 @@ impl Device {
             multiplier,
             msix,
             msix_pba,
+            private_pages,
             msix_layout,
             msix_cap,
             generation: 0,
@@ -341,6 +364,15 @@ impl Device {
         }
         (0..self.msix_layout.pba_words)
             .any(|i| unsafe { read64(self.msix_pba + i as u64 * 8) } != 0)
+    }
+    pub fn dormant_secondary(&self) -> bool {
+        let r = self.profile.resources();
+        self.profile == DriverProfile::SecondaryNetwork
+            && pci(r.requester, 0) == ((r.device_id as u32) << 16 | 0x1af4)
+            && !self.live && self.generation == 0 && self.dma.iter().all(|&v| v == 0)
+            && pci(r.requester, 4) & 4 == 0
+            && (pci(r.requester, self.msix_cap) >> 16) & 0xc000 == 0x4000
+            && unsafe { read8(self.kernel[0] + 20) } == 0
     }
     pub fn canary_ok(&self) -> bool {
         let p = core::ptr::addr_of!(CANARY).cast::<u8>();
@@ -565,6 +597,17 @@ impl Iommu {
         self.invalidate();
         self.domains.release(bdf, generation)
             .unwrap_or_else(|_| fail("R03_DMA_DOMAIN_RELEASE"));
+    }
+    /// Actual table readback for the explicitly denied secondary requester.
+    pub fn secondary_absent(&self) -> bool {
+        let r = DriverProfile::SecondaryNetwork.resources();
+        let ctx = self.context + r.requester as u64 * 16;
+        let irte = self.irt + r.irte as u64 * 16;
+        unsafe {
+            read64(ctx) == 0 && read64(ctx + 8) == 0
+                && read64(irte) == 0 && read64(irte + 8) == 0
+                && (0..p::DMA_PAGES).all(|i| read64(self.pt[1] + i as u64 * 8) == 0)
+        }
     }
     fn fault_slots(&self) -> (u64, u64) {
         let offset = ((self.cap >> 24) & 1023) * 16;

@@ -162,6 +162,9 @@ def execute(
     ):
         raise ValueError("invalid bounded reference input")
     manifest = verify_artifacts(build)
+    dual = manifest["mode"] == "r03-dual-discovery"
+    if dual and (case not in ("format", "dma-fault") or readonly or tpm_state is not None):
+        raise ValueError("invalid combined discovery case")
     disk = disposable(disk)
     if not disk.is_file() or disk.stat().st_size != DISK_BYTES:
         raise ValueError("an existing 32 MiB disposable regular disk is required")
@@ -287,7 +290,19 @@ def execute(
         "hardware_qualified": False,
         "release_qualified": False,
     }
-    capture(cmd, out, record, tpm_state=tpm_state, swtpm=swtpm, timeout=timeout)
+    if dual:
+        # A private inherited socketpair, with no network forwarding or host listener.
+        nic, sealed_peer = socket.socketpair()
+        try:
+            cmd += ["-netdev", "socket,id=sealed-peer,fd=" + str(nic.fileno()),
+                    "-device", "virtio-net-pci,netdev=sealed-peer,addr=0x6,disable-legacy=on,iommu_platform=on,romfile=,mac=52:54:00:36:90:02"]
+            capture(cmd, out, record, tpm_state=None, swtpm=None, timeout=timeout,
+                    extra_fds=(nic.fileno(),))
+        finally:
+            nic.close()
+            sealed_peer.close()
+    else:
+        capture(cmd, out, record, tpm_state=tpm_state, swtpm=swtpm, timeout=timeout)
     record["disk_after_sha256"] = digest(disk)
     record["disk_after"] = inspect(disk)
     serial = (out / "serial.log").read_bytes() if (out / "serial.log").exists() else b""
@@ -301,6 +316,7 @@ def execute(
             record["returncode"],
             record["timed_out"],
             require_qi=True,
+            dual_discovery=dual,
         )
         record["event_count"] = len(events)
         if readonly or case in (
