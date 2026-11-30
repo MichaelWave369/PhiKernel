@@ -42,6 +42,8 @@ FIELDS = {
     "r04_secondary_stage_release": "owner:i root:i pages_reclaimed:i owner_pages:i scheduled:b",
     "r04_secondary_enabled": "bdf:i owner:i generation:i vector:i dma_pages:i primary_generation:i mmio_mapped:b bus_master_enabled:b",
     "r04_secondary_irq": "vector:i generation:i owner:i tick:i",
+    "r04_retired_nic_irq": "vector:i generation:i tick:i",
+    "r04_storage_peer": "stage:i driver_pid:i driver_root:i service_pid:i service_root:i generation:i dma_sha256:s dma_pages:i irq_count:i binding_verified:b nic_retired:b",
     "r04_live_peer": "stage:i primary_generation:i primary_live:b nic_pid:i nic_root:i nic_generation:i service_pid:i service_root:i nic_pages:i service_pages:i dma_pages:i dma_sha256:s irq_count:i binding_verified:b",
     "r04_irte_publish": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
     "r04_irte_retire": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
@@ -116,6 +118,23 @@ def verify_dual_service_routes(ipc: list[dict], denied: list[dict], result: dict
             and begins[0]["seq"] < min(e["seq"] for e in workload)
             and max(e["seq"] for e in workload) < result["seq"] < commits[0]["seq"],
             "network workload not inside filesystem transaction")
+
+
+def verify_storage_peer(checks: list[dict], driver: dict, service: dict) -> None:
+    require([e["stage"] for e in checks] == [0,1,2], "missing storage peer checkpoints")
+    first = checks[0]
+    stable = ("driver_pid","driver_root","service_pid","service_root","generation","dma_pages","dma_sha256")
+    require(first["driver_pid"] == driver["pid"] == 100
+            and first["service_pid"] == service["pid"] == 101
+            and first["driver_root"] == driver["root"] and first["service_root"] == service["root"]
+            and first["driver_root"] != first["service_root"]
+            and first["generation"] == 1 and first["dma_pages"] == 32
+            and len(first["dma_sha256"]) == 64
+            and all(c in "0123456789abcdef" for c in first["dma_sha256"])
+            and all(e["binding_verified"] is True and all(e[k] == first[k] for k in stable) for e in checks)
+            and [e["nic_retired"] for e in checks] == [False,True,True]
+            and 0 < first["irq_count"] <= checks[1]["irq_count"] < checks[2]["irq_count"],
+            "storage identity/authority changed or no post-fault IRQ progress")
 
 
 def verify_live_peer(checks: list[dict], driver: dict, service: dict) -> None:
@@ -205,7 +224,7 @@ def verify(
     if dual_discovery:
         require(not network_profile and boot_profile is None and (case in ("format", "dma-fault") or (manifest["mode"] == "r03-dual-service" and case == "driver-fault")) and require_qi,
                 "invalid dual discovery profile")
-        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service")
+        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire")
     require(
         case in case_numbers and manifest["mode"] in modes,
         "wrong reference case",
@@ -317,8 +336,10 @@ def verify(
         "wrong isolated device",
     )
     exchange = manifest["mode"] == "r03-dual-exchange"
-    service = manifest["mode"] == "r03-dual-service"
-    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service")
+    nic_retire = manifest["mode"] == "r03-dual-nic-retire"
+    service = manifest["mode"] in ("r03-dual-service", "r03-dual-nic-retire")
+    require(not nic_retire or case == "format", "wrong secondary fault case")
+    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire")
     live_fault = service and case in ("driver-fault", "dma-fault")
     require(not active_nic or case == "format" or live_fault, "wrong secondary execution case")
     secondary = by_name.get("r04_secondary_denied", [])
@@ -445,7 +466,7 @@ def verify(
                 and released["seq"] < finish[0]["seq"] < one("r04_secondary_stage_release")["seq"]
                 < revokes_for_tables[-1]["seq"]
                 and finish[0]["pages_reclaimed"] == one("r04_secondary_stage_release")["pages_reclaimed"]
-                and finish[0]["state"] == "TERMINATED",
+                and finish[0]["state"] == ("FAULTED" if nic_retire else "TERMINATED"),
                 "secondary execution authority or teardown mismatch")
         rx = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x4e1]
         echo = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x4e2]
@@ -505,6 +526,30 @@ def verify(
         # apply. This does not require traffic inside the short IRQ quarantine.
     else:
         require(not peer_checks, "unexpected live peer fault checkpoints")
+    storage_checks = by_name.get("r04_storage_peer", [])
+    retired_nic_irqs = by_name.get("r04_retired_nic_irq", [])
+    if nic_retire:
+        primary_driver = [e for e in by_name["r03_process_admit"] if e["slot"] == 0]
+        primary_service = [e for e in by_name["r03_process_admit"] if e["slot"] == 1]
+        require(len(primary_driver) == len(primary_service) == 1, "storage peer readmitted")
+        verify_storage_peer(storage_checks, primary_driver[0], primary_service[0])
+        before, after, final = storage_checks
+        faults = [e for e in by_name["r03_user_fault"] if e["slot"] == 8]
+        injections = [e for e in by_name["r03_user_report"] if e["slot"] == 8 and e["code"] == 0x4f0]
+        commits = [e for e in by_name["r03_ipc"] if (e["sender"],e["receiver"],e["operation"]) == (102,101,17)]
+        require(len(faults) == len(injections) == 1 and bool(commits)
+                and (injections[0]["a"],injections[0]["b"]) == (1,1)
+                and result["seq"] < injections[0]["seq"] < before["seq"] < faults[0]["seq"]
+                < retired["seq"] < released["seq"] < finish[0]["seq"] < after["seq"]
+                < commits[0]["seq"] < final["seq"] < revokes_for_tables[-1]["seq"]
+                and len(grants_for_tables) == len(revokes_for_tables) == 1
+                and any(after["seq"] < e["seq"] < final["seq"] for e in by_name.get("r03_irq", []))
+                and len(retired_nic_irqs) <= 64
+                and all(e["vector"] == 66 and e["generation"] == 1
+                        and after["seq"] < e["seq"] < final["seq"] for e in retired_nic_irqs),
+                "NIC fault not contained before actual continued storage commit")
+    else:
+        require(not storage_checks and not retired_nic_irqs, "unexpected terminal NIC fault evidence")
     services = one("r03_services_start")
     require(
         services["case"] == case_numbers[case]
@@ -695,7 +740,8 @@ def verify(
                     == (14, 4, 0xC00000)
                 )
                 or (slot == 6 and event["vector"] == 13 and event["error"] == 0)
-                or (slot == 0 and case == "driver-fault" and event["vector"] == 6),
+                or (slot == 0 and case == "driver-fault" and event["vector"] == 6)
+                or (nic_retire and slot == 8 and event["vector"] == 6 and event["error"] == 0),
                 "unexpected user fault",
             )
         elif name == "r03_irq":

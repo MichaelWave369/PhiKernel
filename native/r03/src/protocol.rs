@@ -88,6 +88,8 @@ pub const NET_CLOSE: u64 = 51;
 /// Synchronous echo on an existing live peer socket; not raw ICMP authority.
 pub const NET_ECHO: u64 = 52;
 pub const PEER_EXIT: u64 = 256;
+// Kernel-originated, profile-specific test control; never an application grant.
+pub const TEST_NIC_FAULT: u64 = 257;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

@@ -206,5 +206,21 @@ class LivePeerRecoveryTests(unittest.TestCase):
             verify_live_peer(rows[::2],driver,service)
 
 
+class StoragePeerRecoveryTests(unittest.TestCase):
+    def test_storage_peer_cannot_change_identity_or_lose_progress(self):
+        from r03_verify import verify_storage_peer
+        base = dict(driver_pid=100,driver_root=4096,service_pid=101,service_root=8192,
+                    generation=1,dma_pages=32,dma_sha256="a"*64,binding_verified=True)
+        rows = [dict(base,stage=i,nic_retired=i>0,irq_count=n) for i,n in enumerate((10,10,33))]
+        driver,service = dict(pid=100,root=4096),dict(pid=101,root=8192)
+        verify_storage_peer(rows,driver,service)
+        for k,value in (("driver_root",12288),("generation",2),("dma_sha256","b"*64),
+                        ("binding_verified",False),("nic_retired",False),("irq_count",10)):
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                verify_storage_peer([rows[0],rows[1],dict(rows[2],**{k:value})],driver,service)
+        with self.assertRaises(ValueError):
+            verify_storage_peer(rows[::2],driver,service)
+
+
 if __name__ == "__main__":
     unittest.main()

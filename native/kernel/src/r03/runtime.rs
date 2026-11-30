@@ -7,7 +7,7 @@ use crate::{emit, fail, io, r02::arch};
 use core::fmt;
 use phikernel_native::mechanisms::{Scheduler, State};
 use phikernel_native_r03::{driver_lifecycle, fs::hash, image_manifest as signed, irq_routes, protocol as p};
-const COUNT: usize = if matches!(crate::MODE.as_bytes(), b"r03-dual-discovery" | b"r03-dual-grant" | b"r03-dual-execute" | b"r03-dual-exchange" | b"r03-dual-service") { 10 } else { 8 };
+const COUNT: usize = if matches!(crate::MODE.as_bytes(), b"r03-dual-discovery" | b"r03-dual-grant" | b"r03-dual-execute" | b"r03-dual-exchange" | b"r03-dual-service" | b"r03-dual-nic-retire") { 10 } else { 8 };
 static mut UPDATE_IMAGE: [u8; 65536] = [0; 65536];
 const DRIVER: &[u8] = include_bytes!(env!("PHI3_DRIVER"));
 #[cfg(phikernel_secondary_stage)]
@@ -25,9 +25,10 @@ const CLIENT: &[u8] = include_bytes!(env!("PHI3_CLIENT"));
 const PROBE: &[u8] = include_bytes!(env!("PHI3_PROBE"));
 const COMPUTE: &[u8] = include_bytes!(env!("PHI3_COMPUTE"));
 const HARDWARE_PROBE: &[u8] = include_bytes!(env!("PHI3_HARDWAREPROBE"));
-fn dual_execute() -> bool { matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service") }
+fn dual_execute() -> bool { matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") }
 fn dual_exchange() -> bool { crate::MODE == "r03-dual-exchange" }
-fn dual_service() -> bool { crate::MODE == "r03-dual-service" }
+fn dual_service() -> bool { matches!(crate::MODE, "r03-dual-service" | "r03-dual-nic-retire") }
+fn nic_retire() -> bool { crate::MODE == "r03-dual-nic-retire" }
 fn network() -> bool {
     crate::MODE == "r03-network"
 }
@@ -133,6 +134,8 @@ pub struct Runtime {
     secondary_exchange_done: bool,
     secondary_service_ready: bool,
     secondary_service_clean: bool,
+    secondary_closed: bool,
+    secondary_retired_irqs: u64,
     restart_fence: Option<irq_routes::RestartFence>,
     irq_total: u64,
     drivers: driver_lifecycle::Ledger,
@@ -190,9 +193,10 @@ impl Runtime {
             b"disk-rollback" => 13,
             _ => fail("R03_CASE_UNKNOWN"),
         };
-        if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service") && !(matches!(case, 1 | 7) || (dual_service() && case == 6)) {
+        if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") && !(matches!(case, 1 | 7) || (dual_service() && case == 6)) {
             fail("R04_DUAL_DISCOVERY_CASE");
         }
+        if nic_retire() && case != 1 { fail("R04_NIC_RETIRE_CASE"); }
         if dual_execute() && case != 1 && !(dual_service() && matches!(case, 6 | 7)) { fail("R04_SECONDARY_EXEC_CASE"); }
         let tpm = if case >= 9 {
             Some(super::tpm::Tpm::new(&mut memory, case == 9))
@@ -243,6 +247,8 @@ impl Runtime {
             secondary_exchange_done: false,
             secondary_service_ready: false,
             secondary_service_clean: false,
+            secondary_closed: false,
+            secondary_retired_irqs: 0,
             restart_fence: None,
             irq_total: 0,
             drivers,
@@ -398,12 +404,12 @@ impl Runtime {
         emit("r03_process_admit",format_args!(",\"slot\":{},\"pid\":{},\"uid\":{},\"root\":{},\"entry\":{},\"rights\":{},\"image_sha256\":\"{}\",\"signature_verified\":true",role,pid,uid,space.root,space.entry,rights,Hex(hash(image))));
     }
     fn verify_secondary_denial(&self, stage: u64) {
-        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service") { return; }
+        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") { return; }
         let nic = self.secondary.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_MISSING"));
         if COUNT != 10 || !nic.dormant_secondary() || !self.iommu.secondary_absent()
             || self.memory.owned(901) != 0 || self.secondary_irq.is_some()
             || (if dual_execute() && stage == 1 {
-                !self.drivers.closed() || self.scheduler.states.get(8) != Some(&State::Terminated)
+                !self.drivers.closed() || self.scheduler.states.get(8) != Some(&if nic_retire() { State::Faulted } else { State::Terminated })
                     || !self.tasks.get(8).is_some_and(|t| t.device_cap == 0)
                     || self.memory.owned(108) != 0
                     || (if dual_service() {
@@ -432,7 +438,7 @@ impl Runtime {
         use signed::DriverProfile::*;
         let pid = 108;
         let profile = SecondaryNetwork;
-        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service") || self.secondary_stage.is_some()
+        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") || self.secondary_stage.is_some()
             || self.tasks[8].pid != 0 || self.scheduler.states[8] != State::Empty
             || self.memory.owned(pid) != 0 || !self.device.live
             || !self.secondary.as_ref().is_some_and(Device::dormant_secondary)
@@ -519,11 +525,12 @@ impl Runtime {
         emit("r03_process_admit",format_args!(",\"slot\":8,\"pid\":108,\"uid\":0,\"root\":{},\"entry\":{},\"rights\":71,\"image_sha256\":\"{}\",\"signature_verified\":true",space.root,space.entry,Hex(hash(SECONDARY_DRIVER))));
     }
     #[cfg(phikernel_secondary_stage)]
-    fn retire_secondary_execution(&mut self) {
-        if !dual_execute() { return; }
+    fn retire_secondary_execution(&mut self, fault: bool) {
+        if !dual_execute() || (!fault && self.secondary_closed) { return; }
+        if fault != nic_retire() { fail("R04_SECONDARY_RETIRE_MODE"); }
         let route = self.secondary_irq.take().unwrap_or_else(|| fail("R04_SECONDARY_IRQ"));
         if !self.secondary_tx_done || (dual_exchange() && !self.secondary_exchange_done) || self.secondary_irq_count == 0
-            || self.active_driver_slot(route) != 8 || self.scheduler.states[8] != State::Blocked
+            || self.active_driver_slot(route) != 8 || self.scheduler.states[8] != if fault { State::Running } else { State::Blocked }
             || !self.device.live
         { fail("R04_SECONDARY_EXEC_COMPLETION"); }
         let frames = self.secondary_frames.take().unwrap_or_else(|| fail("R04_SECONDARY_TABLE_MISSING"));
@@ -531,7 +538,7 @@ impl Runtime {
         nic.stop_secondary();
         self.iommu.release_secondary(&mut self.memory, nic, &frames);
         self.irq_routes.retire(route).unwrap_or_else(|_| fail("R04_SECONDARY_IRQ_RETIRE"));
-        self.drivers.get_mut(48).unwrap().retire(108, 1, false)
+        self.drivers.get_mut(48).unwrap().retire(108, 1, fault)
             .unwrap_or_else(|_| fail("R04_SECONDARY_LIFECYCLE"));
         self.tasks[8].device_cap = 0;
         if !self.iommu.binding_matches(super::device::selected_profile(), self.device.generation, &self.device.dma)
@@ -542,10 +549,48 @@ impl Runtime {
             p::DMA_PAGES, self.device.generation));
         let root = self.tasks[8].space.root;
         let pages = self.memory.owned(108);
-        self.finish(8, false, "OPERATOR_VM_TEARDOWN");
+        self.finish(8, fault, if fault { "SECONDARY_CPU_FAULT" } else { "OPERATOR_VM_TEARDOWN" });
+        if fault {
+            self.drivers.get_mut(48).unwrap().close_faulted(108, 1)
+                .unwrap_or_else(|_| fail("R04_SECONDARY_FAULT_CLOSE"));
+            self.secondary_closed = true;
+        }
         if self.memory.owned(108) != 0 { fail("R04_SECONDARY_STAGE_RECLAIM"); }
         emit("r04_secondary_stage_release", format_args!(
             ",\"owner\":108,\"root\":{},\"pages_reclaimed\":{},\"owner_pages\":0,\"scheduled\":true",root,pages));
+        if fault { self.check_storage_peer(1); }
+    }
+    #[cfg(phikernel_secondary_stage)]
+    fn check_storage_peer(&self, stage: u64) {
+        if !nic_retire() || stage > 2 || !self.secondary_tx_done || !self.fs_ready
+            || !self.device.live || self.device.generation != 1 || !self.device.canary_ok()
+            || !self.driver().ready() || self.driver().faults() != 0 || self.driver().restarts() != 0
+            || self.tasks[0].pid != 100 || self.tasks[1].pid != 101
+            || self.active_driver_slot(self.primary_irq.unwrap_or_else(|| fail("R04_PRIMARY_IRQ"))) != 0
+            || !matches!(self.scheduler.states[1], State::Running | State::Runnable | State::Blocked)
+            || self.memory.owned(100) == 0 || self.memory.owned(101) == 0
+            || self.memory.owned(900) != p::DMA_PAGES
+            || !self.iommu.binding_matches(super::device::selected_profile(), 1, &self.device.dma)
+        { fail("R04_STORAGE_PEER_DISTURBED"); }
+        let nic = self.secondary.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_MISSING"));
+        if stage == 0 {
+            if self.secondary_closed || !nic.live || self.secondary_irq.is_none()
+                || !self.iommu.binding_matches(signed::DriverProfile::SecondaryNetwork, 1, &nic.dma)
+                || nic.dma.iter().any(|page| self.device.dma.contains(page))
+            { fail("R04_SECONDARY_PREFAULT_STATE"); }
+        } else if !self.secondary_closed || !nic.dormant_secondary() || self.secondary_irq.is_some()
+            || !self.iommu.secondary_absent() || self.memory.owned(901) != 0
+            || self.memory.owned(108) != 0 || self.tasks[8].device_cap != 0
+            || self.scheduler.states[8] != State::Faulted
+            || !self.drivers.get(48).is_ok_and(|l| l.faults() == 1 && l.restarts() == 0 && !l.can_restart())
+        { fail("R04_SECONDARY_POSTFAULT_STATE"); }
+        let mut identity = [0u8; p::DMA_PAGES * 8];
+        for (i, frame) in self.device.dma.iter().enumerate() {
+            identity[i*8..i*8+8].copy_from_slice(&frame.to_le_bytes());
+        }
+        emit("r04_storage_peer", format_args!(
+            ",\"stage\":{},\"driver_pid\":100,\"driver_root\":{},\"service_pid\":101,\"service_root\":{},\"generation\":1,\"dma_sha256\":\"{}\",\"dma_pages\":32,\"irq_count\":{},\"binding_verified\":true,\"nic_retired\":{}",
+            stage,self.tasks[0].space.root,self.tasks[1].space.root,Hex(hash(&identity)),self.irq_total,self.secondary_closed));
     }
     #[cfg(phikernel_secondary_stage)]
     fn check_secondary_tables(&self, stage: u64) {
@@ -633,8 +678,9 @@ impl Runtime {
             && self.fs_cleanup
             && self.installer_done
             && (!dual_execute() || (self.secondary_tx_done && (!dual_exchange() || self.secondary_exchange_done) && self.secondary_irq_count > 0
-                && self.scheduler.states.get(8) == Some(&State::Blocked)
-                && self.tasks.get(8).is_some_and(|t| matches!(t.wait, Wait::Receive(_)))))
+                && (if nic_retire() { self.secondary_closed && self.scheduler.states.get(8) == Some(&State::Faulted) }
+                    else { self.scheduler.states.get(8) == Some(&State::Blocked)
+                        && self.tasks.get(8).is_some_and(|t| matches!(t.wait, Wait::Receive(_))) })))
             && (!dual_service() || (self.secondary_service_clean
                 && self.scheduler.states.get(9) == Some(&State::Blocked)
                 && self.tasks.get(9).is_some_and(|t| matches!(t.wait, Wait::Receive(_)))))
@@ -738,6 +784,16 @@ impl Runtime {
                 self.dispatch(previous, "timer")
             }
             66 if dual_execute() => {
+                if nic_retire() && self.secondary_closed {
+                    if self.secondary_irq.is_some() || !self.iommu.secondary_absent()
+                        || !self.secondary.as_ref().is_some_and(Device::dormant_secondary) {
+                        fail("R04_RETIRED_NIC_IRQ_STATE");
+                    }
+                    self.secondary_retired_irqs += 1;
+                    if self.secondary_retired_irqs > 64 { fail("R04_RETIRED_NIC_IRQ_BOUND"); }
+                    emit("r04_retired_nic_irq", format_args!(",\"vector\":66,\"generation\":1,\"tick\":{}",self.scheduler.ticks));
+                    return if let Some(i) = previous { self.returned(i) } else { self.dispatch(previous, "retired-nic-irq") };
+                }
                 let route = self.irq_routes.deliver(66).unwrap_or_else(|_| fail("R04_SECONDARY_IRQ"));
                 let slot = self.active_driver_slot(route);
                 if slot != 8 || Some(route) != self.secondary_irq
@@ -835,6 +891,11 @@ impl Runtime {
                 if i == self.driver_slot() && self.case == 6 && self.driver().restarts() == 0 && vector == 6 {
                     self.finish(i, true, "DRIVER_INJECTED_FAULT");
                     self.restart();
+                } else if nic_retire() && i == 8 && vector == 6 && f.error == 0 {
+                    #[cfg(phikernel_secondary_stage)]
+                    self.retire_secondary_execution(true);
+                    #[cfg(not(phikernel_secondary_stage))]
+                    fail("R04_SECONDARY_EXEC_CASE");
                 } else if i == 6 && vector == 13 && f.error == 0 {
                     self.finish(i, true, "PCI_IO_DENIED");
                 } else if i == 3 && vector == 14 && f.error == 4 && address == p::MMIO {
@@ -1129,6 +1190,7 @@ impl Runtime {
                     23 => self.installer_ready as i64,
                     24 if dual_execute() && i == 8 => dual_exchange() as i64,
                     25 => (dual_service() && matches!(i, 2 | 8 | 9)) as i64,
+                    27 => if nic_retire() && matches!(i, 2 | 8 | 9) { if self.secondary_closed { 2 } else { 1 } } else { 0 },
                     26 => if dual_service() && i == 0 && matches!(self.case, 6 | 7) {
                         if self.secondary_service_ready { 2 } else { 1 }
                     } else { 0 },
@@ -1223,6 +1285,17 @@ impl Runtime {
                         fail("R04_SERVICE_CLIENT_RESULT");
                     }
                     self.secondary_tx_done = true;
+                    if nic_retire() {
+                        let mut m = p::Message::EMPTY;
+                        m.operation = p::TEST_NIC_FAULT;
+                        self.deliver(8, p::Envelope { message: m, ..p::Envelope::EMPTY })
+                            .unwrap_or_else(|_| fail("R04_NIC_FAULT_NOTICE"));
+                    }
+                }
+                #[cfg(phikernel_secondary_stage)]
+                if nic_retire() && i == 8 && a == 0x4f0 {
+                    if b != 1 || c != 1 { fail("R04_NIC_FAULT_IDENTITY"); }
+                    self.check_storage_peer(0);
                 }
                 if dual_service() && i == 9 && a == 0x426 {
                     if !self.secondary_tx_done || b != 102 || c < 384 || self.secondary_service_clean {
@@ -1583,7 +1656,8 @@ impl Runtime {
         }
         if dual_service() && (name == 8 || name == 9 || i == 9) {
             if name == 8 && i == 9 && self.tasks[i].rights & signed::RAW_NETWORK != 0 {
-                return if self.drivers.get(48).is_ok_and(|l| l.ready()) { self.route(i, 8) as i64 } else { p::AGAIN };
+                return if nic_retire() && self.secondary_closed { p::IO_ERROR }
+                    else if self.drivers.get(48).is_ok_and(|l| l.ready()) { self.route(i, 8) as i64 } else { p::AGAIN };
             }
             if name == 9 && i == 2 && self.tasks[i].rights & signed::NETWORK != 0 {
                 return if self.secondary_service_ready { self.route(i, 9) as i64 } else { p::AGAIN };
@@ -1957,7 +2031,9 @@ impl Runtime {
         #[cfg(phikernel_secondary_stage)]
         self.retire_secondary_tables();
         #[cfg(phikernel_secondary_stage)]
-        self.retire_secondary_execution();
+        self.retire_secondary_execution(false);
+        #[cfg(phikernel_secondary_stage)]
+        if nic_retire() { self.check_storage_peer(2); }
         if dual_service() { self.finish(9, false, "OPERATOR_VM_TEARDOWN"); }
         for i in [0, 1] {
             if matches!(

@@ -79,6 +79,15 @@ impl Lifecycle {
         }
         Ok(())
     }
+    /// Permanently retire a faulted identity only when no restart budget remains.
+    /// The caller has already revoked hardware, routes and process resources.
+    pub fn close_faulted(&mut self, pid: u64, generation: u64) -> Result<(), Error> {
+        self.identity(pid, generation)?;
+        if self.state != State::Faulted { return Err(Error::State); }
+        if self.can_restart() { return Err(Error::Budget); }
+        self.state = State::Closed;
+        Ok(())
+    }
     /// Caller must complete DMA fault retirement and APIC/PBA quarantine first.
     pub fn authorize_restart(&mut self) -> Result<(), Error> {
         if self.state != State::Faulted { return Err(Error::State); }
@@ -141,6 +150,21 @@ impl Ledger {
 mod tests {
     use super::*;
     use DriverProfile::*;
+    #[test]
+    fn terminal_fault_closure_does_not_restore_authority() {
+        let mut l = Ledger::new();
+        l.configure(SecondaryNetwork, 0).unwrap();
+        let nic = l.get_mut(48).unwrap();
+        nic.admit(SecondaryNetwork,108,1).unwrap();
+        assert_eq!(nic.close_faulted(108,1),Err(Error::State));
+        nic.retire(108,1,true).unwrap();
+        assert_eq!(nic.close_faulted(109,1),Err(Error::Identity));
+        nic.close_faulted(108,1).unwrap();
+        assert_eq!(nic.faults(),1);
+        assert_eq!(nic.authorize_restart(),Err(Error::State));
+        assert_eq!(nic.admit(SecondaryNetwork,1108,2),Err(Error::State));
+        assert!(l.closed());
+    }
     #[test]
     fn scheduler_slots_are_requester_and_generation_bound() {
         let mut l = Ledger::new();
