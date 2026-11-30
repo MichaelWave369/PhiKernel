@@ -386,9 +386,11 @@ impl Runtime {
         if COUNT != 10 || !nic.dormant_secondary() || !self.iommu.secondary_absent()
             || self.memory.owned(901) != 0 || self.secondary_irq.is_some()
             || (if dual_execute() && stage == 1 {
-                !self.drivers.closed() || self.scheduler.states[8] != State::Terminated
-                    || self.tasks[8].device_cap != 0 || self.memory.owned(108) != 0
-                    || self.scheduler.states[9] != State::Empty || self.tasks[9].pid != 0
+                !self.drivers.closed() || self.scheduler.states.get(8) != Some(&State::Terminated)
+                    || !self.tasks.get(8).is_some_and(|t| t.device_cap == 0)
+                    || self.memory.owned(108) != 0
+                    || self.scheduler.states.get(9) != Some(&State::Empty)
+                    || !self.tasks.get(9).is_some_and(|t| t.pid == 0)
             } else {
                 self.drivers.get(48).is_ok()
                     || (8..COUNT).any(|i| self.scheduler.states[i] != State::Empty
@@ -480,7 +482,7 @@ impl Runtime {
         self.drivers.get_mut(48).unwrap().admit(profile, 108, 1)
             .unwrap_or_else(|_| fail("R04_SECONDARY_LIFECYCLE"));
         self.secondary_irq = Some(self.irq_routes.activate(profile, 108, 1)
-            .unwrap_or_else(|_| fail("R04_SECONDARY_IRQ"));
+            .unwrap_or_else(|_| fail("R04_SECONDARY_IRQ")));
         let mut frame = arch::Frame { rip: space.entry, cs: arch::USER_CS, ss: arch::USER_SS,
             rsp: p::STACK_TOP - 8, flags: 0x202, ..arch::Frame::EMPTY };
         frame.regs[8] = 8;
@@ -607,7 +609,8 @@ impl Runtime {
             && self.fs_cleanup
             && self.installer_done
             && (!dual_execute() || (self.secondary_tx_done && self.secondary_irq_count > 0
-                && self.scheduler.states[8] == State::Blocked && matches!(self.tasks[8].wait, Wait::Receive(_))))
+                && self.scheduler.states.get(8) == Some(&State::Blocked)
+                && self.tasks.get(8).is_some_and(|t| matches!(t.wait, Wait::Receive(_)))))
             && (2..COUNT).all(|i| {
                 (dual_execute() && i == 8) || matches!(
                     self.scheduler.states[i],

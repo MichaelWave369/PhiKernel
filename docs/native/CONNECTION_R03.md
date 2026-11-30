@@ -423,3 +423,15 @@ before primary teardown. New verifier receipts bind the ELF, IRQ, TX,
 hardware enable, table retirement and process cleanup; no claim of full
 concurrent networking service or active cross-device fault recovery.
 Local Rust/QEMU not executed; exact-head CI required (58 total VM cases).
+
+### Secondary execution compile repair (during #64)
+
+Both the original push and pull-request native workflows failed the three
+R0.3 image-build jobs with the same parser diagnostic at runtime.rs:482:
+missing closing delimiter in the secondary IRQ route assignment. The
+32 Rust policy/mechanism tests and non-R0.3 native-reference job passed;
+R0.3 VM execution did not start. Correct the delimiter and use checked
+slot lookups in the shared denial and completion paths so legacy eight-slot
+builds do not directly index reserved slots eight/nine. No hardware,
+wire, teardown or VM acceptance requirement is removed. The repaired
+head requires fresh CI on all 58 cases; it is not qualified by this repair.
