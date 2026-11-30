@@ -209,3 +209,24 @@ requires separate hardware-level validation before enabling concurrent
 routes. All 53 existing VM cases remain required. Secondary NIC assignment,
 IRTE activation, independent scheduler slots and actual simultaneous I/O
 remain unqualified.
+
+### Bounded APIC restart quarantine candidate (post-#55)
+
+The current reference driver may not immediately reuse its vector after a fault.
+The actual primary-device revoke path checks the MSI-X function-mask readback
+alongside reset and bus-master disable. The runtime acknowledges the current
+vector before fault retirement, removes the old software route, then defers
+readmission until a timer observation finds the local xAPIC IRR and ISR bits
+clear after at least one quiet tick. A vector received during this interval is
+logged separately as retired, never credited to the next driver or used to
+wake its waiters. The quarantine has a 16-tick and 64-retired-vector bound;
+unresolved state fails closed. The verifier checks recorded retirement order
+and bounds when present, preserving historical receipts. Host tests cover
+pending/in-service observations, quiet-time restart and bound failure.
+
+This is a reference xAPIC observation and bounded quarantine, **not** a full
+hardware IRQ retirement proof: MSI-X PBA, in-flight posted messages and IEC
+invalidation still require explicit treatment before concurrent-device
+qualification. No second requester, IRTE or driver has been enabled. All 53
+previous VM gates remain mandatory; new exact-head CI must establish that
+fault recovery still succeeds with the deferred readmission path.

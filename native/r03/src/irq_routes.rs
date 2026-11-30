@@ -143,3 +143,69 @@ mod tests {
         assert!(irq.empty());
     }
 }
+
+/// A bounded quiet period before reusing an interrupt vector. This is not a
+/// proof that arbitrary posted MSI or a masked device PBA has been drained.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FenceError { Clock, Timeout, Overflow }
+#[derive(Clone, Copy, Debug)]
+pub struct RestartFence {
+    pub start: u64,
+    last_activity: u64,
+    pub drained: u64,
+}
+impl RestartFence {
+    pub const fn new(tick: u64) -> Self {
+        Self { start: tick, last_activity: tick, drained: 0 }
+    }
+    fn elapsed(&self, now: u64) -> Result<u64, FenceError> {
+        let elapsed = now.checked_sub(self.start).ok_or(FenceError::Clock)?;
+        if now < self.last_activity { return Err(FenceError::Clock); }
+        if elapsed > 16 { return Err(FenceError::Timeout); }
+        Ok(elapsed)
+    }
+    pub fn retired_irq(&mut self, now: u64) -> Result<(), FenceError> {
+        self.elapsed(now)?;
+        self.drained = self.drained.checked_add(1).ok_or(FenceError::Overflow)?;
+        if self.drained > 64 { return Err(FenceError::Overflow); }
+        self.last_activity = now;
+        Ok(())
+    }
+    pub fn ready(&mut self, now: u64, pending: bool, in_service: bool) -> Result<bool, FenceError> {
+        let elapsed = self.elapsed(now)?;
+        if pending || in_service {
+            self.last_activity = now;
+        }
+        if !pending && !in_service && now - self.last_activity >= 1 {
+            return Ok(true);
+        }
+        if elapsed >= 16 { return Err(FenceError::Timeout); }
+        Ok(false)
+    }
+    pub fn quiet_ticks(&self, now: u64) -> u64 { now - self.last_activity }
+}
+#[cfg(test)]
+mod fence_tests {
+    use super::*;
+    #[test]
+    fn restart_requires_quiet_tick_and_no_apic_bits() {
+        let mut q = RestartFence::new(10);
+        assert_eq!(q.ready(10, false, false), Ok(false));
+        assert_eq!(q.ready(11, true, false), Ok(false));
+        q.retired_irq(11).unwrap();
+        assert_eq!(q.ready(11, false, false), Ok(false));
+        assert_eq!(q.ready(12, false, true), Ok(false));
+        assert_eq!(q.ready(13, false, false), Ok(true));
+        assert_eq!(q.drained, 1);
+        assert_eq!(q.quiet_ticks(13), 1);
+    }
+    #[test]
+    fn retirement_fence_rejects_unbounded_or_backwards_progress() {
+        let mut q = RestartFence::new(10);
+        assert_eq!(q.ready(9, false, false), Err(FenceError::Clock));
+        assert_eq!(q.ready(26, true, false), Err(FenceError::Timeout));
+        let mut q = RestartFence::new(10);
+        for _ in 0..64 { q.retired_irq(10).unwrap(); }
+        assert_eq!(q.retired_irq(10), Err(FenceError::Overflow));
+    }
+}

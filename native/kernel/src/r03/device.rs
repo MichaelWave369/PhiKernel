@@ -288,7 +288,10 @@ impl Device {
                 break;
             }
         }
-        if unsafe { read8(self.kernel[0] + 20) } != 0 || pci(BDF, 4) & 4 != 0 {
+        if unsafe { read8(self.kernel[0] + 20) } != 0
+            || pci(BDF, 4) & 4 != 0
+            || (pci(BDF, self.msix_cap) >> 16) & 0x4000 == 0
+        {
             fail("R03_DEVICE_REVOKE_READBACK");
         }
         iommu.unbind(BDF, self.generation as u16);
