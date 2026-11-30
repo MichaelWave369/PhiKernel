@@ -280,3 +280,25 @@ https://cdrdv2-public.intel.com/831418/vt-directed-io-spec.pdf
 . This is an original bounded legacy-QI implementation, not proof of all
 physical posted-message drain behavior, multi-device operation, or release
 qualification.
+
+### Requester-specific driver lifecycle candidate (post-#58)
+
+The runtime now uses a bounded requester-indexed lifecycle ledger rather than
+shared driver-ready, fault and restart fields. The selected primary profile
+alone is configured at boot; its restart budget is one only for the two
+explicit fault cases, otherwise zero. Admission binds the authenticated
+profile, PID and monotonically increasing device generation. A readiness
+report must identify the active generation, with a real interrupt in that
+generation additionally required for the block driver. Interrupt delivery,
+DEVICE and IRQ_WAIT validate the active owner. Hardware/IRQ revocation precedes
+lifecycle retirement and clearing the old device capability. Restart budget
+is consumed only after the existing fault/interrupt retirement quarantine;
+closed lifecycle state is checked at teardown. No second requester is
+configured in the actual kernel.
+
+Two host tests exercise independent readiness and restart budgets for two
+configured policy records, disabled-profile rejection, stale identities,
+readmission ordering and budget exhaustion. These are policy tests, not
+simultaneous driver scheduling or hardware evidence. The existing 53 VM gates
+are unchanged and must pass at the published head. Next steps require
+independent scheduler slots, device discovery and actual concurrent I/O.
