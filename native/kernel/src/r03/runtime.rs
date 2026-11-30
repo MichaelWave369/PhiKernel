@@ -7,7 +7,7 @@ use crate::{emit, fail, io, r02::arch};
 use core::fmt;
 use phikernel_native::mechanisms::{Scheduler, State};
 use phikernel_native_r03::{driver_lifecycle, fs::hash, image_manifest as signed, irq_routes, protocol as p};
-const COUNT: usize = if matches!(crate::MODE.as_bytes(), b"r03-dual-discovery" | b"r03-dual-grant" | b"r03-dual-execute") { 10 } else { 8 };
+const COUNT: usize = if matches!(crate::MODE.as_bytes(), b"r03-dual-discovery" | b"r03-dual-grant" | b"r03-dual-execute" | b"r03-dual-exchange") { 10 } else { 8 };
 static mut UPDATE_IMAGE: [u8; 65536] = [0; 65536];
 const DRIVER: &[u8] = include_bytes!(env!("PHI3_DRIVER"));
 #[cfg(phikernel_secondary_stage)]
@@ -21,7 +21,8 @@ const CLIENT: &[u8] = include_bytes!(env!("PHI3_CLIENT"));
 const PROBE: &[u8] = include_bytes!(env!("PHI3_PROBE"));
 const COMPUTE: &[u8] = include_bytes!(env!("PHI3_COMPUTE"));
 const HARDWARE_PROBE: &[u8] = include_bytes!(env!("PHI3_HARDWAREPROBE"));
-fn dual_execute() -> bool { crate::MODE == "r03-dual-execute" }
+fn dual_execute() -> bool { matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange") }
+fn dual_exchange() -> bool { crate::MODE == "r03-dual-exchange" }
 fn network() -> bool {
     crate::MODE == "r03-network"
 }
@@ -123,6 +124,8 @@ pub struct Runtime {
     secondary_irq: Option<irq_routes::Route>,
     secondary_irq_count: u64,
     secondary_tx_done: bool,
+    secondary_rx_challenge: Option<[u64; 2]>,
+    secondary_exchange_done: bool,
     restart_fence: Option<irq_routes::RestartFence>,
     irq_total: u64,
     drivers: driver_lifecycle::Ledger,
@@ -180,7 +183,7 @@ impl Runtime {
             b"disk-rollback" => 13,
             _ => fail("R03_CASE_UNKNOWN"),
         };
-        if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute") && !matches!(case, 1 | 7) {
+        if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange") && !matches!(case, 1 | 7) {
             fail("R04_DUAL_DISCOVERY_CASE");
         }
         if dual_execute() && case != 1 { fail("R04_SECONDARY_EXEC_CASE"); }
@@ -229,6 +232,8 @@ impl Runtime {
             secondary_irq: None,
             secondary_irq_count: 0,
             secondary_tx_done: false,
+            secondary_rx_challenge: None,
+            secondary_exchange_done: false,
             restart_fence: None,
             irq_total: 0,
             drivers,
@@ -381,7 +386,7 @@ impl Runtime {
         emit("r03_process_admit",format_args!(",\"slot\":{},\"pid\":{},\"uid\":{},\"root\":{},\"entry\":{},\"rights\":{},\"image_sha256\":\"{}\",\"signature_verified\":true",role,pid,uid,space.root,space.entry,rights,Hex(hash(image))));
     }
     fn verify_secondary_denial(&self, stage: u64) {
-        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute") { return; }
+        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange") { return; }
         let nic = self.secondary.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_MISSING"));
         if COUNT != 10 || !nic.dormant_secondary() || !self.iommu.secondary_absent()
             || self.memory.owned(901) != 0 || self.secondary_irq.is_some()
@@ -409,7 +414,7 @@ impl Runtime {
         use signed::DriverProfile::*;
         let pid = 108;
         let profile = SecondaryNetwork;
-        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute") || self.secondary_stage.is_some()
+        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange") || self.secondary_stage.is_some()
             || self.tasks[8].pid != 0 || self.scheduler.states[8] != State::Empty
             || self.memory.owned(pid) != 0 || !self.device.live
             || !self.secondary.as_ref().is_some_and(Device::dormant_secondary)
@@ -499,7 +504,7 @@ impl Runtime {
     fn retire_secondary_execution(&mut self) {
         if !dual_execute() { return; }
         let route = self.secondary_irq.take().unwrap_or_else(|| fail("R04_SECONDARY_IRQ"));
-        if !self.secondary_tx_done || self.secondary_irq_count == 0
+        if !self.secondary_tx_done || (dual_exchange() && !self.secondary_exchange_done) || self.secondary_irq_count == 0
             || self.active_driver_slot(route) != 8 || self.scheduler.states[8] != State::Blocked
             || !self.device.live
         { fail("R04_SECONDARY_EXEC_COMPLETION"); }
@@ -608,7 +613,7 @@ impl Runtime {
             && self.compute_done
             && self.fs_cleanup
             && self.installer_done
-            && (!dual_execute() || (self.secondary_tx_done && self.secondary_irq_count > 0
+            && (!dual_execute() || (self.secondary_tx_done && (!dual_exchange() || self.secondary_exchange_done) && self.secondary_irq_count > 0
                 && self.scheduler.states.get(8) == Some(&State::Blocked)
                 && self.tasks.get(8).is_some_and(|t| matches!(t.wait, Wait::Receive(_)))))
             && (2..COUNT).all(|i| {
@@ -1100,6 +1105,7 @@ impl Runtime {
                     21 => self.installer_ready as i64,
                     22 => self.installer as i64,
                     23 => self.installer_ready as i64,
+                    24 if dual_execute() && i == 8 => dual_exchange() as i64,
                     16 => self.app_reports as i64,
                     17 => {
                         let mut ticket = [0; 192];
@@ -1163,6 +1169,18 @@ impl Runtime {
                         || !self.drivers.get(48).unwrap().ready()
                     { fail("R04_SECONDARY_TX_REPORT"); }
                     self.secondary_tx_done = true;
+                }
+                if dual_exchange() && i == 8 && a == 0x4e1 {
+                    if !self.secondary_tx_done || self.secondary_rx_challenge.is_some() {
+                        fail("R04_SECONDARY_RX_ORDER");
+                    }
+                    self.secondary_rx_challenge = Some([b, c]);
+                }
+                if dual_exchange() && i == 8 && a == 0x4e2 {
+                    if self.secondary_rx_challenge != Some([b, c]) || self.secondary_exchange_done {
+                        fail("R04_SECONDARY_ECHO_ORDER");
+                    }
+                    self.secondary_exchange_done = true;
                 }
                 if network() && a == 0x420 && i == 1 {
                     self.fs_ready = true;

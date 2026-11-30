@@ -162,8 +162,9 @@ def execute(
     ):
         raise ValueError("invalid bounded reference input")
     manifest = verify_artifacts(build)
-    dual = manifest["mode"] in ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute")
-    active_nic = manifest["mode"] == "r03-dual-execute"
+    dual = manifest["mode"] in ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange")
+    exchange = manifest["mode"] == "r03-dual-exchange"
+    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange")
     if active_nic and case != "format":
         raise ValueError("invalid secondary execution case")
     if dual and (case not in ("format", "dma-fault") or readonly or tpm_state is not None):
@@ -299,9 +300,26 @@ def execute(
         try:
             cmd += ["-netdev", "socket,id=sealed-peer,fd=" + str(nic.fileno()),
                     "-device", "virtio-net-pci,netdev=sealed-peer,addr=0x6,disable-legacy=on,iommu_platform=on,romfile=,mac=52:54:00:36:90:" + ("01" if active_nic else "02")]
-            capture(cmd, out, record, tpm_state=None, swtpm=None, timeout=timeout,
-                    extra_fds=(nic.fileno(),))
-            if active_nic:
+            if exchange:
+                from secondary_wire import ExchangePeer
+                peer = ExchangePeer(sealed_peer, nonce, secrets.token_bytes(16), out)
+                peer.start()
+                try:
+                    capture(cmd, out, record, tpm_state=None, swtpm=None, timeout=timeout,
+                            extra_fds=(nic.fileno(),))
+                finally:
+                    nic.close()
+                    peer.join(timeout=5)
+                    if peer.is_alive():
+                        sealed_peer.shutdown(socket.SHUT_RDWR)
+                        peer.join(timeout=2)
+                    if peer.is_alive():
+                        raise ValueError("secondary exchange peer did not stop")
+                    record["secondary_peer_error"] = peer.error
+            else:
+                capture(cmd, out, record, tpm_state=None, swtpm=None, timeout=timeout,
+                        extra_fds=(nic.fileno(),))
+            if active_nic and not exchange:
                 nic.close()
                 sealed_peer.settimeout(2)
                 wire = bytearray()
@@ -334,9 +352,16 @@ def execute(
         )
         record["event_count"] = len(events)
         if active_nic:
-            from secondary_wire import verify_wire
+            from secondary_wire import verify_wire, verify_exchange
             wire_path = out / "secondary-wire.bin"
-            verify_wire(wire_path.read_bytes(), nonce)
+            if exchange:
+                if record["secondary_peer_error"] is not None:
+                    raise ValueError("secondary peer: " + record["secondary_peer_error"])
+                inbound = out / "secondary-inbound.bin"
+                verify_exchange(wire_path.read_bytes(), inbound.read_bytes(), nonce, events)
+                record["secondary_inbound_sha256"] = digest(inbound)
+            else:
+                verify_wire(wire_path.read_bytes(), nonce)
             record["secondary_wire_sha256"] = digest(wire_path)
         if readonly or case in (
             "restart",

@@ -122,5 +122,29 @@ class SecondaryStageTests(unittest.TestCase):
             verify_secondary_stage(stage, release, None)
 
 
+class SecondaryExchangeTests(unittest.TestCase):
+    def test_wire_and_ring3_reports_are_bound_to_host_challenge(self):
+        from secondary_wire import _exchange_frames, _packet, verify_exchange
+        nonce = "12345678" + "0"*24
+        challenge = bytes(range(16))
+        hello, reply, ack = _exchange_frames(nonce, challenge)
+        raw = _packet(hello) + _packet(ack)
+        inbound = _packet(reply)
+        a,b = (int.from_bytes(challenge[i:i+8], "little") for i in (0,8))
+        reports = [dict(event="r03_user_report",slot=8,code=code,a=a,b=b)
+                   for code in (0x4e1,0x4e2)]
+        verify_exchange(raw, inbound, nonce, reports)
+        for bad in (_packet(hello), raw+_packet(ack), raw[:-1],
+                    _packet(hello)+_packet(ack[:34]+bytes(16)+ack[50:])):
+            with self.assertRaises(ValueError):
+                verify_exchange(bad, inbound, nonce, reports)
+        with self.assertRaises(ValueError):
+            verify_exchange(raw, inbound, nonce, reports[:1])
+        with self.assertRaises(ValueError):
+            verify_exchange(raw, inbound, nonce, [reports[0],dict(reports[1],b=0)])
+        with self.assertRaises(ValueError):
+            verify_exchange(raw, inbound, "87654321"+"0"*24, reports)
+
+
 if __name__ == "__main__":
     unittest.main()

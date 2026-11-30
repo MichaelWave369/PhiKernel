@@ -435,3 +435,20 @@ slot lookups in the shared denial and completion paths so legacy eight-slot
 builds do not directly index reserved slots eight/nine. No hardware,
 wire, teardown or VM acceptance requirement is removed. The repaired
 head requires fresh CI on all 58 cases; it is not qualified by this repair.
+
+### Secondary bidirectional hardware challenge candidate (post-#64)
+
+Retains the prior 58 mandatory VM cases and adds a separate format-only
+r03-dual-exchange case. The real authenticated slot-8 NIC driver sends
+the existing boot-cookie hello, receives a single independent random
+128-bit host challenge through its real VirtIO RX queue, validates the
+frame tuple and cookie, and transmits the exact challenge in an ACK.
+The host isolated socket peer emits its challenge only after seeing the
+exact hello and saves both directions' raw length-prefixed bytes. The
+verifier requires ordered ring-3 TX/RX/TX completion counters, at least
+two actual vector-66 interrupts, exact received and echoed challenge
+reports, and all prior storage and independent teardown evidence.
+A negative host test rejects missing/duplicated/truncated/altered frames
+and wrong challenge reports. No external network, IP service, secondary
+restart or active cross-device fault qualification. All 59 VM cases
+must pass at the exact candidate head. No local Rust/QEMU qualification.

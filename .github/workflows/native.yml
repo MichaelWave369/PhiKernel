@@ -126,6 +126,12 @@ jobs:
             --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+      - name: Execute secondary NIC bidirectional challenge and verify host wire
+        run: |
+          python native/tools/dual_discovery_suite.py --exchange --out native/out/ci-dual-exchange \
+            --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
       - name: Preserve exact source, images, raw logs and disposable data snapshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -173,6 +179,17 @@ jobs:
             native/out/ci-dual-execute/**/*.elf
             native/out/ci-dual-execute/**/*.manifest
             native/out/ci-dual-execute/**/secondary-wire.bin
+            native/out/ci-dual-exchange/**/*.json
+            native/out/ci-dual-exchange/**/*.log
+            native/out/ci-dual-exchange/**/qemu.stdout
+            native/out/ci-dual-exchange/**/qemu.stderr
+            native/out/ci-dual-exchange/**/BOOTX64.EFI
+            native/out/ci-dual-exchange/**/phikernel.img
+            native/out/ci-dual-exchange/*.img
+            native/out/ci-dual-exchange/**/*.elf
+            native/out/ci-dual-exchange/**/*.manifest
+            native/out/ci-dual-exchange/**/secondary-wire.bin
+            native/out/ci-dual-exchange/**/secondary-inbound.bin
 
   authenticated-kernel-reference:
     runs-on: ubuntu-24.04
