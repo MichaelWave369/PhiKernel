@@ -111,7 +111,7 @@ impl Device {
             }
         }
         let primary = Self::discover_profile(memory, selected_profile(), functions);
-        let secondary = if crate::MODE == "r03-dual-discovery" {
+        let secondary = if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant") {
             let nic = Self::discover_profile(memory, DriverProfile::SecondaryNetwork, functions);
             if primary.private_pages.iter().any(|page| nic.private_pages.contains(page))
                 || nic.physical.iter().enumerate().any(|(i, page)| nic.physical[..i].contains(page))
@@ -129,7 +129,7 @@ impl Device {
         let resources = profile.resources();
         let bdf = resources.requester;
         if profile != selected_profile()
-            && !(crate::MODE == "r03-dual-discovery" && profile == DriverProfile::SecondaryNetwork)
+            && !(matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant") && profile == DriverProfile::SecondaryNetwork)
         {
             fail("R03_DEVICE_PROFILE_DENIED");
         }
@@ -391,7 +391,7 @@ pub struct Iommu {
     completion: u64,
     tail: u64,
     token: u32,
-    irq_generation: u64,
+    irq_generation: [u64; dma_domains::DOMAINS],
     commands: u32,
 }
 impl Iommu {
@@ -442,7 +442,7 @@ impl Iommu {
             completion,
             tail: 0,
             token: 0,
-            irq_generation: 0,
+            irq_generation: [0; dma_domains::DOMAINS],
             commands: 0,
         };
         value.command(30);
@@ -514,33 +514,39 @@ impl Iommu {
     }
     fn interrupt_entry(&self, profile: DriverProfile) -> u64 {
         let r = profile.resources();
-        if profile != selected_profile() || r.requester != BDF || r.irte != 0 {
+        if !(profile == selected_profile() && r.requester == BDF && r.irte == 0)
+            && !(crate::MODE == "r03-dual-grant" && profile == DriverProfile::SecondaryNetwork
+                && r.requester == 48 && r.irte == 1)
+        {
             fail("R03_IRTE_PROFILE_DENIED");
         }
         self.irt + r.irte as u64 * 16
     }
     fn install_interrupt(&mut self, profile: DriverProfile, generation: u64) {
         let at = self.interrupt_entry(profile);
-        if self.irq_generation != 0 || generation == 0
+        let res = profile.resources();
+        let index = res.irte as usize;
+        if self.irq_generation[index] != 0 || generation == 0
             || unsafe { read64(at) } != 0 || unsafe { read64(at + 8) } != 0
         {
             fail("R03_IRTE_ALREADY_OWNED");
         }
-        let res = profile.resources();
         unsafe {
             write64(at + 8, res.requester as u64 | (1 << 18));
             fence(Ordering::SeqCst);
             write64(at, 1 | ((res.vector as u64) << 16));
         }
         let token = self.invalidate();
-        self.irq_generation = generation;
-        emit("r03_irte_publish", format_args!(
+        self.irq_generation[index] = generation;
+        emit(if index == 0 { "r03_irte_publish" } else { "r04_irte_publish" }, format_args!(
             ",\"bdf\":{},\"generation\":{},\"vector\":{},\"index\":{},\"token\":{},\"queue_drained\":true",
             res.requester, generation, res.vector, res.irte, token));
     }
     fn retire_interrupt(&mut self, profile: DriverProfile, generation: u64) {
         let at = self.interrupt_entry(profile);
-        if generation == 0 || self.irq_generation != generation
+        let res = profile.resources();
+        let index = res.irte as usize;
+        if generation == 0 || self.irq_generation[index] != generation
             || unsafe { read64(at) } & 1 == 0
         {
             fail("R03_IRTE_RETIRE_IDENTITY");
@@ -554,16 +560,14 @@ impl Iommu {
         if unsafe { read64(at) } != 0 || unsafe { read64(at + 8) } != 0 {
             fail("R03_IRTE_RETIRE_READBACK");
         }
-        self.irq_generation = 0;
-        let res = profile.resources();
-        emit("r03_irte_retire", format_args!(
+        self.irq_generation[index] = 0;
+        emit(if index == 0 { "r03_irte_retire" } else { "r04_irte_retire" }, format_args!(
             ",\"bdf\":{},\"generation\":{},\"vector\":{},\"index\":{},\"token\":{},\"queue_drained\":true",
             res.requester, generation, res.vector, res.irte, token));
     }
     pub fn bind(&mut self, bdf: u16, generation: u16, frames: &[u64; p::DMA_PAGES]) {
-        // Only the existing device has signed admission and interrupt routing.
-        // Reserving a second translation tree does not grant device authority.
-        if bdf != BDF {
+        // The secondary binding is private to the explicit grant experiment.
+        if bdf != BDF && !(crate::MODE == "r03-dual-grant" && bdf == 48) {
             fail("R03_DEVICE_PROFILE_DENIED");
         }
         let b = self.domains.bind(bdf, generation, frames)
@@ -598,12 +602,69 @@ impl Iommu {
         self.domains.release(bdf, generation)
             .unwrap_or_else(|_| fail("R03_DMA_DOMAIN_RELEASE"));
     }
+    /// The staged secondary executable is authenticated but not scheduled.
+    /// Reserve its DMA frames and publish real hardware context/IRTE entries
+    /// while the NIC itself remains reset, masked and bus-master disabled.
+    pub fn prepare_secondary(&mut self, memory: &mut Memory, nic: &Device,
+        warrant: DriverWarrant) -> [u64; p::DMA_PAGES]
+    {
+        let profile = DriverProfile::SecondaryNetwork;
+        let r = profile.resources();
+        if crate::MODE != "r03-dual-grant" || warrant.profile() != profile
+            || !nic.dormant_secondary() || !self.secondary_absent()
+            || memory.owned(r.dma_owner) != 0
+        {
+            fail("R04_SECONDARY_TABLE_ADMISSION");
+        }
+        let frames = core::array::from_fn(|_| memory.page(r.dma_owner));
+        self.bind(r.requester, 1, &frames);
+        self.install_interrupt(profile, 1);
+        frames
+    }
+    pub fn binding_matches(&self, profile: DriverProfile, generation: u64,
+        frames: &[u64; p::DMA_PAGES]) -> bool
+    {
+        let r = profile.resources();
+        let Ok(binding) = self.domains.check_revoke(r.requester, generation as u16) else {
+            return false;
+        };
+        let ctx = self.context + r.requester as u64 * 16;
+        let irte = self.irt + r.irte as u64 * 16;
+        let slot = binding.slot;
+        generation != 0 && generation <= u16::MAX as u64
+            && self.irq_generation[r.irte as usize] == generation
+            && unsafe {
+                read64(ctx) == self.pdpt[slot] | 1
+                && read64(ctx + 8) == 1 | ((binding.domain_id as u64) << 8)
+                && read64(irte) == 1 | ((r.vector as u64) << 16)
+                && read64(irte + 8) == r.requester as u64 | (1 << 18)
+                && frames.iter().enumerate().all(|(i, &frame)|
+                    read64(self.pt[slot] + i as u64 * 8) == frame | 3)
+            }
+    }
+    pub fn release_secondary(&mut self, memory: &mut Memory, nic: &Device,
+        frames: &[u64; p::DMA_PAGES]) {
+        let profile = DriverProfile::SecondaryNetwork;
+        let r = profile.resources();
+        if !nic.dormant_secondary() || !self.binding_matches(profile, 1, frames)
+            || memory.owned(r.dma_owner) != p::DMA_PAGES
+        {
+            fail("R04_SECONDARY_TABLE_RETIRE");
+        }
+        self.retire_interrupt(profile, 1);
+        self.unbind(r.requester, 1);
+        if memory.release_owner(r.dma_owner) != p::DMA_PAGES
+            || !self.secondary_absent() || memory.owned(r.dma_owner) != 0
+        {
+            fail("R04_SECONDARY_TABLE_RECLAIM");
+        }
+    }
     /// Actual table readback for the explicitly denied secondary requester.
     pub fn secondary_absent(&self) -> bool {
         let r = DriverProfile::SecondaryNetwork.resources();
         let ctx = self.context + r.requester as u64 * 16;
         let irte = self.irt + r.irte as u64 * 16;
-        unsafe {
+        self.irq_generation[1] == 0 && unsafe {
             read64(ctx) == 0 && read64(ctx + 8) == 0
                 && read64(irte) == 0 && read64(irte + 8) == 0
                 && (0..p::DMA_PAGES).all(|i| read64(self.pt[1] + i as u64 * 8) == 0)

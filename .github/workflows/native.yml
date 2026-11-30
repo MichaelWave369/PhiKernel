@@ -114,6 +114,12 @@ jobs:
             --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+      - name: Execute secondary hardware table publication and retirement cases
+        run: |
+          python native/tools/dual_discovery_suite.py --grant --out native/out/ci-dual-grant \
+            --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
       - name: Preserve exact source, images, raw logs and disposable data snapshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -142,6 +148,15 @@ jobs:
             native/out/ci-dual-discovery/*.img
             native/out/ci-dual-discovery/**/*.elf
             native/out/ci-dual-discovery/**/*.manifest
+            native/out/ci-dual-grant/**/*.json
+            native/out/ci-dual-grant/**/*.log
+            native/out/ci-dual-grant/**/qemu.stdout
+            native/out/ci-dual-grant/**/qemu.stderr
+            native/out/ci-dual-grant/**/BOOTX64.EFI
+            native/out/ci-dual-grant/**/phikernel.img
+            native/out/ci-dual-grant/*.img
+            native/out/ci-dual-grant/**/*.elf
+            native/out/ci-dual-grant/**/*.manifest
 
   authenticated-kernel-reference:
     runs-on: ubuntu-24.04

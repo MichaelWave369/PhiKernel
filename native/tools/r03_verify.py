@@ -40,6 +40,10 @@ FIELDS = {
     "r04_secondary_denied": "stage:i bdf:i vendor:i device_id:i slots:i reset:b bus_master_disabled:b msix_disabled:b context_absent:b irte_absent:b dma_pages:i driver_admitted:b",
     "r04_secondary_stage": "bdf:i slot:i owner:i root:i entry:i pages:i rights:i uid:i epoch:i image_sha256:s manifest_sha256:s signature_verified:b substitution_denied:b tamper_denied:b mmio_mapped:b dma_mapped:b scheduled:b",
     "r04_secondary_stage_release": "owner:i root:i pages_reclaimed:i owner_pages:i scheduled:b",
+    "r04_irte_publish": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
+    "r04_irte_retire": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
+    "r04_secondary_tables": "stage:i primary_generation:i secondary_generation:i owner:i pages:i domain:i irte:i vector:i disjoint:b context_present:b irte_present:b nic_reset:b bus_master_disabled:b scheduled:b",
+    "r04_secondary_tables_release": "owner:i pages_reclaimed:i primary_generation:i primary_preserved:b secondary_absent:b",
     "r03_iommu": "register_base:i cap:i ecap:i translation_enabled:b interrupt_remapping:b compatibility_interrupts:b address_bits:i default_deny:b",
     "r03_device_grant": "bdf:i owner:i generation:i dma_pages:i iova:i irq:i iommu:b interrupt_remapping:b",
     "r03_irte_publish": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
@@ -147,7 +151,7 @@ def verify(
     if dual_discovery:
         require(not network_profile and boot_profile is None and case in ("format", "dma-fault") and require_qi,
                 "invalid dual discovery profile")
-        modes = ("r03-dual-discovery",)
+        modes = ("r03-dual-discovery", "r03-dual-grant")
     require(
         case in case_numbers and manifest["mode"] in modes,
         "wrong reference case",
@@ -312,6 +316,44 @@ def verify(
                 < stage["seq"] < one("r03_services_start")["seq"]
                 and max(e["seq"] for e in finishes) < release["seq"] < secondary[1]["seq"],
                 "secondary staging overlaps live authority or has invalid lifetime")
+    grant_profile = manifest["mode"] == "r03-dual-grant"
+    table_checks = by_name.get("r04_secondary_tables", [])
+    if grant_profile:
+        require(dual_discovery and require_secondary_stage, "grant profile requires staging")
+        published = one("r04_irte_publish")
+        retired = one("r04_irte_retire")
+        released = one("r04_secondary_tables_release")
+        checks = [0, 1, 2] if case == "dma-fault" else [0, 2]
+        require([e["stage"] for e in table_checks] == checks, "missing concurrent table checks")
+        for e in table_checks:
+            require((e["primary_generation"], e["secondary_generation"], e["owner"], e["pages"],
+                     e["domain"], e["irte"], e["vector"]) ==
+                    (1 if e["stage"] == 0 or case == "format" else 2, 1, 901, 32, 2, 1, 66)
+                    and all(e[k] is True for k in ("disjoint", "context_present", "irte_present",
+                                                   "nic_reset", "bus_master_disabled"))
+                    and e["scheduled"] is False, "invalid dual table readback")
+        for e in (published, retired):
+            require((e["bdf"], e["generation"], e["vector"], e["index"]) == (48, 1, 66, 1)
+                    and e["queue_drained"] is True, "wrong secondary interrupt entry")
+        require((released["owner"], released["pages_reclaimed"], released["primary_generation"]) ==
+                (901, 32, 2 if case == "dma-fault" else 1)
+                and released["primary_preserved"] is True and released["secondary_absent"] is True,
+                "secondary table reclamation failed")
+        grants_for_tables = by_name["r03_device_grant"]
+        revokes_for_tables = by_name["r03_device_revoke"]
+        require(one("r04_secondary_stage")["seq"] < published["seq"] < table_checks[0]["seq"]
+                < one("r03_services_start")["seq"]
+                and table_checks[-1]["seq"] < retired["seq"] < released["seq"]
+                < revokes_for_tables[-1]["seq"] < one("r04_secondary_stage_release")["seq"],
+                "wrong dual table lifecycle order")
+        if case == "dma-fault":
+            require(revokes_for_tables[0]["seq"] < grants_for_tables[1]["seq"] <
+                    table_checks[1]["seq"] < one("r03_driver_restart")["seq"] < table_checks[-1]["seq"],
+                    "secondary tables not preserved across primary restart")
+    else:
+        require(not table_checks and not any(by_name.get(k) for k in
+                ("r04_irte_publish", "r04_irte_retire", "r04_secondary_tables_release")),
+                "unexpected secondary table authority")
     services = one("r03_services_start")
     require(
         services["case"] == case_numbers[case]
@@ -387,6 +429,10 @@ def verify(
                     "wrong signing scope",
                 )
                 application_epochs.append(event["epoch"])
+        elif name in ("r04_irte_publish", "r04_irte_retire"):
+            require(grant_profile and qi_token < event["token"] <= 0xffffffff,
+                    "secondary invalidation token out of order")
+            qi_token = event["token"]
         elif name in ("r03_irte_publish", "r03_irte_retire"):
             generation = event["generation"]
             require(

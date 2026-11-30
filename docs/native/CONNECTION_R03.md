@@ -382,3 +382,24 @@ new requirement. CI must qualify all 55 existing VM gates. This is actual
 authenticated executable staging, not a scheduled or hardware-authorized
 secondary driver; next comes separately gated hardware admission and
 secondary interrupt handling.
+
+### Secondary hardware table grant candidate (post-#62)
+
+Separate r03-dual-grant profile retains the original discovery/staging
+profile and all 55 prior VM gates. The exact authenticated PHINET05
+warrant allows a kernel-owned 32-frame DMA reservation (owner 901),
+actual requester 48 context/domain 2 and source-validated IRTE index 1
+(vector 66). Per-entry generation tracking and hardware queued-invalidation
+completion tokens are independent of the primary entry. Actual table
+readbacks check both active mappings, distinct DMA frames and owner counts
+before workload, after primary DMA-fault readmission, and before retiring
+the secondary. Retirement clears IRTE/context and leaves, completes
+invalidation and releases all secondary frames while primary authority
+remains present; teardown then retains all prior denied-state and staged
+executable reclamation checks. The NIC is reset, function-masked,
+MSI-X disabled and bus mastering off throughout. No secondary user
+MMIO/DMA mappings, capabilities, scheduler admission or actual NIC
+traffic are granted. This qualifies table publication/retirement only
+if exact-head CI passes two additional real VM cases, format and DMA-fault,
+bringing the mandatory suite to 57. Active device delivery and concurrent
+I/O remain next gates. Physical hardware/release remain unqualified.
