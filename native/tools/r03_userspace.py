@@ -40,7 +40,7 @@ def sign_manifest(
 
 
 def build_services(destination: Path, config: Path, *, network: bool = False,
-                   secondary: bool = False) -> dict:
+                   secondary: bool = False, dual_service: bool = False) -> dict:
     if network and secondary:
         raise ValueError("secondary staging requires the block-primary profile")
     destination = destination.resolve()
@@ -121,6 +121,11 @@ def build_services(destination: Path, config: Path, *, network: bool = False,
         ]
     if secondary:
         roles.append(("secondarydriver", 3, 71, 0))
+    if dual_service:
+        if not secondary or network:
+            raise ValueError("dual service requires secondary block-primary profile")
+        roles = [(role, kind, rights | (64 if role == "client" else 0), uid) for role,kind,rights,uid in roles]
+        roles.append(("secondaryservice", 1, 2112, 0))
     result = {}
     for role, kind, rights, uid in roles:
         binary = (
@@ -130,6 +135,8 @@ def build_services(destination: Path, config: Path, *, network: bool = False,
         )
         if role == "secondarydriver":
             binary = destination / "cargo/x86_64-unknown-none/release/phi3-netdriver"
+        if role == "secondaryservice":
+            binary = destination / "cargo/x86_64-unknown-none/release/phi3-netservice"
         if network and role in ("driver", "storage", "client", "probe"):
             name = {
                 "driver": "netdriver",

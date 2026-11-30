@@ -162,9 +162,10 @@ def execute(
     ):
         raise ValueError("invalid bounded reference input")
     manifest = verify_artifacts(build)
-    dual = manifest["mode"] in ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange")
+    dual = manifest["mode"] in ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service")
+    service = manifest["mode"] == "r03-dual-service"
     exchange = manifest["mode"] == "r03-dual-exchange"
-    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange")
+    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service")
     if active_nic and case != "format":
         raise ValueError("invalid secondary execution case")
     if dual and (case not in ("format", "dma-fault") or readonly or tpm_state is not None):
@@ -179,6 +180,8 @@ def execute(
         )
     out.mkdir(parents=True, exist_ok=False)
     nonce = secrets.token_hex(16) if nonce is None else nonce
+    if service:
+        seed = nonce
     if len(nonce) != 32 or any(c not in "0123456789abcdef" for c in nonce):
         raise ValueError("invalid execution challenge")
     if (
@@ -300,7 +303,17 @@ def execute(
         try:
             cmd += ["-netdev", "socket,id=sealed-peer,fd=" + str(nic.fileno()),
                     "-device", "virtio-net-pci,netdev=sealed-peer,addr=0x6,disable-legacy=on,iommu_platform=on,romfile=,mac=52:54:00:36:90:" + ("01" if active_nic else "02")]
-            if exchange:
+            if service:
+                from network_peer import Peer
+                peer = Peer(sealed_peer, out / "wire", nonce)
+                peer.start()
+                try:
+                    capture(cmd, out, record, tpm_state=None, swtpm=None, timeout=timeout,
+                            extra_fds=(nic.fileno(),))
+                finally:
+                    nic.close()
+                    peer.finish()
+            elif exchange:
                 from secondary_wire import ExchangePeer
                 peer = ExchangePeer(sealed_peer, nonce, secrets.token_bytes(16), out)
                 peer.start()
@@ -319,7 +332,7 @@ def execute(
             else:
                 capture(cmd, out, record, tpm_state=None, swtpm=None, timeout=timeout,
                         extra_fds=(nic.fileno(),))
-            if active_nic and not exchange:
+            if active_nic and not exchange and not service:
                 nic.close()
                 sealed_peer.settimeout(2)
                 wire = bytearray()
@@ -351,7 +364,15 @@ def execute(
             require_secondary_stage=dual,
         )
         record["event_count"] = len(events)
-        if active_nic:
+        if service:
+            from secondary_wire import verify_service_wire
+            from contracts import strict_json
+            verify_service_wire((out / "wire/guest.frames").read_bytes(),
+                                (out / "wire/test-peer.frames").read_bytes(),
+                                strict_json((out / "wire/peer.json").read_text()), nonce)
+            record["wire_sha256"] = {name: digest(out / "wire" / name) for name in
+                                      ("guest.frames", "test-peer.frames", "peer.json")}
+        elif active_nic:
             from secondary_wire import verify_wire, verify_exchange
             wire_path = out / "secondary-wire.bin"
             if exchange:

@@ -6,7 +6,7 @@ use phikernel_native_services::{self as u, p};
 static mut REQUEST: u64 = 0x5000;
 fn device(operation: u64, bytes: &[u8]) -> Result<p::Message, i64> {
     for _ in 0..3 {
-        let cap = u::lookup(0)?;
+        let cap = u::lookup(if u::info(25) == 1 { 8 } else { 0 })?;
         let mut m = p::Message::EMPTY;
         unsafe {
             REQUEST += 1;
@@ -141,6 +141,11 @@ impl Network {
 }
 #[no_mangle]
 pub extern "C" fn _start(_role: u64) -> ! {
+    if u::info(25) == 1 {
+        u::expect(u::lookup(0) == Err(p::PERMISSION)
+            && u::lookup(1) == Err(p::PERMISSION)
+            && u::call(p::DEVICE, u64::MAX, 0, 0) == p::BAD_HANDLE, 5102);
+    }
     let mut sockets = net::Table::new(u::info(1) as u32);
     let reply = device(p::NET_DEVICE_INFO, &[]).unwrap_or_else(|_| u::exit(2));
     u::expect(

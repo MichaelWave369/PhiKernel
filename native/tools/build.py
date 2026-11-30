@@ -43,7 +43,7 @@ def compile_efi(target_dir: Path, source: str, commit: str, mode: str) -> bytes:
                PHI_BOOT_MODE=mode, CARGO_TARGET_DIR=str(target_dir),
                PHI_USER_PROGRAM=user["path"], PHI_ABI_RS=user["abi_path"])
     env["RUSTFLAGS"] = (f"--remap-path-prefix={REPO}=/src/phikernel "
-                        "--check-cfg=cfg(phikernel_r03) --check-cfg=cfg(phikernel_boot_loader) --check-cfg=cfg(phikernel_secondary_stage) -C no-redzone=yes -C link-arg=/timestamp:0 -C link-arg=/debug:none")
+                        "--check-cfg=cfg(phikernel_r03) --check-cfg=cfg(phikernel_boot_loader) --check-cfg=cfg(phikernel_secondary_stage) --check-cfg=cfg(phikernel_dual_service) -C no-redzone=yes -C link-arg=/timestamp:0 -C link-arg=/debug:none")
     manifest=NATIVE/"Cargo.toml"
     arguments=[]
     binary="phikernel-native"
@@ -51,8 +51,10 @@ def compile_efi(target_dir: Path, source: str, commit: str, mode: str) -> bytes:
         from r03_deps import prepare
         from r03_userspace import build_services
         config=prepare(NATIVE/"out/r03-dependencies")
-        secondary = mode in ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange")
-        services=build_services(target_dir/"services",config,network=mode=="r03-network",secondary=secondary)
+        secondary = mode in ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service")
+        services=build_services(target_dir/"services",config,network=mode=="r03-network",secondary=secondary,dual_service=mode=="r03-dual-service")
+        if mode == "r03-dual-service":
+            env["RUSTFLAGS"] += " --cfg phikernel_dual_service"
         if secondary:
             env["RUSTFLAGS"] += " --cfg phikernel_secondary_stage"
         for role,record in services.items():
@@ -121,7 +123,7 @@ def build(out: Path, mode: str, reproducible: bool, require_clean: bool = False)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=NATIVE / "out/normal")
-    parser.add_argument("--mode", choices=["normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery", "r03-network", "r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange"], default="normal")
+    parser.add_argument("--mode", choices=["normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery", "r03-network", "r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service"], default="normal")
     parser.add_argument("--check-reproducible", action="store_true")
     parser.add_argument("--require-clean", action="store_true")
     args = parser.parse_args()

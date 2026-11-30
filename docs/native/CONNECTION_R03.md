@@ -452,3 +452,22 @@ A negative host test rejects missing/duplicated/truncated/altered frames
 and wrong challenge reports. No external network, IP service, secondary
 restart or active cross-device fault qualification. All 59 VM cases
 must pass at the exact candidate head. No local Rust/QEMU qualification.
+
+### Isolated concurrent IP service candidate (post-#65)
+
+Separate r03-dual-service format-only profile retains 59 prior VM cases.
+The actual network service is a separately authenticated UID-0 process in
+slot 9 / PID 109 with NETWORK and RAW_NETWORK rights only. Explicit IPC
+routes admit only PID-102 client to the network service and PID-109
+service to slot-8 NIC; existing storage routes remain intact. The same
+signed filesystem client receives NETWORK (not RAW_NETWORK) only in this
+profile. It opens a filesystem transaction, then exercises UDP and ICMP
+through the user-mode network service and real secondary NIC, before
+continuing the unchanged filesystem workload and committing durable data.
+The isolated existing peer validates boot-specific ARP/UDP/ICMP wire
+traffic and injects its malformed packets; independent checks require
+real completion, route evidence, denial and socket cleanup. Teardown
+reclaims service, driver and storage authority. No external network,
+general-purpose socket API, active dual-device fault recovery, physical
+hardware or release qualification. Exact-head CI must run all 60 VM
+cases; local Rust/QEMU not executed.

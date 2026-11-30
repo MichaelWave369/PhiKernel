@@ -293,7 +293,7 @@ impl Driver {
 #[no_mangle]
 pub extern "C" fn _start(role: u64) -> ! {
     let mut driver = Driver::open();
-    if role == 8 {
+    if role == 8 && u::info(25) != 1 {
         u::expect(driver.info.device == 48 && driver.info.generation == 1 && driver.info.inject == 0, 5030);
         let cookie = u::info(1);
         let mut frame = [0u8; 60];
