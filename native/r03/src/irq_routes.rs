@@ -1,0 +1,145 @@
+//! Kernel-side interrupt ownership and pending-completion accounting.
+//! An IDT entry alone is not authority. Hardware source validation remains
+//! the responsibility of the interrupt-remapping table.
+use crate::{dma_domains::DOMAINS, image_manifest::DriverProfile};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Error {
+    Route,
+    Busy,
+    Generation,
+    Owner,
+    Inactive,
+    Overflow,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Route {
+    pub requester: u16,
+    pub vector: u16,
+    pub owner: u64,
+    pub generation: u64,
+}
+#[derive(Clone, Copy)]
+struct Slot {
+    route: Option<Route>,
+    last_generation: u64,
+    pending: u64,
+}
+impl Slot {
+    const EMPTY: Self = Self { route: None, last_generation: 0, pending: 0 };
+}
+pub struct Ledger {
+    slots: [Slot; DOMAINS],
+}
+impl Ledger {
+    pub const fn new() -> Self {
+        Self { slots: [Slot::EMPTY; DOMAINS] }
+    }
+    fn index(requester: u16) -> Result<usize, Error> {
+        crate::dma_domains::REQUESTERS.iter().position(|&r| r == requester)
+            .ok_or(Error::Route)
+    }
+    /// Only called by trusted kernel admission after device grant. Does not
+    /// program hardware or grant a user task authority.
+    pub fn activate(&mut self, profile: DriverProfile, owner: u64, generation: u64)
+        -> Result<Route, Error>
+    {
+        let res = profile.resources();
+        let i = Self::index(res.requester)?;
+        if self.slots[i].route.is_some() { return Err(Error::Busy); }
+        if owner == 0 || self.slots.iter().any(|s| s.route.is_some_and(|r| r.owner == owner)) {
+            return Err(Error::Owner);
+        }
+        if self.slots[i].last_generation.checked_add(1) != Some(generation)
+            || generation > u16::MAX as u64
+        {
+            return Err(Error::Generation);
+        }
+        let route = Route { requester: res.requester, vector: res.vector, owner, generation };
+        if self.slots.iter().any(|s| s.route.is_some_and(|r| r.vector == route.vector)) {
+            return Err(Error::Route);
+        }
+        self.slots[i] = Slot { route: Some(route), last_generation: generation, pending: 0 };
+        Ok(route)
+    }
+    fn checked(&mut self, route: Route) -> Result<&mut Slot, Error> {
+        let slot = &mut self.slots[Self::index(route.requester)?];
+        if slot.route != Some(route) { return Err(Error::Inactive); }
+        Ok(slot)
+    }
+    /// Resolve the delivered CPU vector to its current kernel-owned route.
+    pub fn deliver(&mut self, vector: u16) -> Result<Route, Error> {
+        let slot = self.slots.iter_mut().find(|s| s.route.is_some_and(|r| r.vector == vector))
+            .ok_or(Error::Inactive)?;
+        slot.pending = slot.pending.checked_add(1).ok_or(Error::Overflow)?;
+        slot.route.ok_or(Error::Inactive)
+    }
+    pub fn take(&mut self, route: Route) -> Result<bool, Error> {
+        let slot = self.checked(route)?;
+        if slot.pending == 0 { return Ok(false); }
+        slot.pending -= 1;
+        Ok(true)
+    }
+    /// Discard only completions owned by the retired generation, after the
+    /// device is reset and DMA/interrupt delivery has been disabled.
+    pub fn retire(&mut self, route: Route) -> Result<u64, Error> {
+        let slot = self.checked(route)?;
+        let dropped = slot.pending;
+        *slot = Slot { last_generation: route.generation, ..Slot::EMPTY };
+        Ok(dropped)
+    }
+    pub fn empty(&self) -> bool {
+        self.slots.iter().all(|s| s.route.is_none() && s.pending == 0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use DriverProfile::*;
+
+    #[test]
+    fn two_routes_do_not_consume_or_retire_each_others_completions() {
+        let mut irq = Ledger::new();
+        assert_eq!(irq.deliver(66), Err(Error::Inactive));
+        let a = irq.activate(PrimaryBlock, 100, 1).unwrap();
+        let b = irq.activate(SecondaryNetwork, 105, 1).unwrap();
+        assert_eq!(irq.deliver(66), Ok(b));
+        assert_eq!(irq.deliver(66), Ok(b));
+        assert_eq!(irq.deliver(65), Ok(a));
+        assert_eq!(irq.take(a), Ok(true));
+        assert_eq!(irq.take(a), Ok(false));
+        assert_eq!(irq.retire(a), Ok(0));
+        assert_eq!(irq.deliver(65), Err(Error::Inactive));
+        assert_eq!(irq.take(b), Ok(true));
+        assert_eq!(irq.take(b), Ok(true));
+        assert_eq!(irq.take(b), Ok(false));
+        let next = irq.activate(PrimaryBlock, 1100, 2).unwrap();
+        assert_eq!(irq.take(a), Err(Error::Inactive));
+        assert_eq!(irq.retire(a), Err(Error::Inactive));
+        assert_eq!(irq.take(next), Ok(false));
+        irq.deliver(65).unwrap();
+        assert_eq!(irq.retire(next), Ok(1));
+        assert!(!irq.empty());
+        irq.retire(b).unwrap();
+        assert!(irq.empty());
+    }
+
+    #[test]
+    fn inactive_duplicate_and_mismatched_irq_ownership_fails_closed() {
+        let mut irq = Ledger::new();
+        assert_eq!(irq.activate(PrimaryBlock, 0, 1), Err(Error::Owner));
+        assert_eq!(irq.activate(PrimaryBlock, 100, 2), Err(Error::Generation));
+        let a = irq.activate(PrimaryNetwork, 100, 1).unwrap();
+        assert_eq!(irq.activate(PrimaryBlock, 101, 1), Err(Error::Busy));
+        assert_eq!(irq.activate(SecondaryNetwork, 100, 1), Err(Error::Owner));
+        assert_eq!(irq.deliver(67), Err(Error::Inactive));
+        assert_eq!(irq.take(Route { owner: 101, ..a }), Err(Error::Inactive));
+        assert_eq!(irq.take(Route { vector: 66, ..a }), Err(Error::Inactive));
+        assert_eq!(irq.take(Route { requester: 0, ..a }), Err(Error::Route));
+        irq.retire(a).unwrap();
+        assert_eq!(irq.activate(PrimaryNetwork, 101, 1), Err(Error::Generation));
+        assert_eq!(irq.activate(PrimaryNetwork, 101, 3), Err(Error::Generation));
+        assert!(irq.empty());
+    }
+}

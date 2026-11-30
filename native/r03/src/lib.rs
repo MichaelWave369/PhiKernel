@@ -6,6 +6,7 @@ pub mod dma_domains;
 pub mod elf;
 pub mod fs;
 pub mod image_manifest;
+pub mod irq_routes;
 pub mod net;
 pub mod protocol;
 #[cfg(test)]

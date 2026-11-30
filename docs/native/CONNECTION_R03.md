@@ -188,3 +188,24 @@ pending state remains fatal. The existing reset, revoke, drain and readmit
 sequence and exact fault identity checks are unchanged. Host tests reproduce
 the interleaving and verify overflow and unresolved pending rejection; they
 are not VM evidence. Actual CI must confirm the diagnosis and repair.
+
+### Requester-specific interrupt accounting candidate (post-#54)
+
+The IDT already includes entry stubs for vectors 65–67. An entry stub is not
+an active hardware grant. The runtime now replaces the shared pending count
+with a requester/vector/driver-PID/generation ledger, activated on successful
+primary device assignment and retired after device revocation. Delivery,
+consumption and retirement check the live route; teardown rejects retained
+routes or completions. Reserved vectors 66 and 67 fail closed rather than
+being interpreted as user exceptions or primary-driver completions. The
+current hardware IRTE and single-device scheduler remain unchanged.
+
+Host policy tests cover independent pending counts for two routes, denial of
+inactive vectors, duplicate owners, mismatched identities, stale generation
+consumption, and independent retirement. These are not dual-device hardware
+or interrupt-remapping execution tests. CPU vectors do not themselves encode
+a generation; delayed hardware IRQ retirement across driver restart still
+requires separate hardware-level validation before enabling concurrent
+routes. All 53 existing VM cases remain required. Secondary NIC assignment,
+IRTE activation, independent scheduler slots and actual simultaneous I/O
+remain unqualified.
