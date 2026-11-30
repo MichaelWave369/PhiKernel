@@ -309,7 +309,7 @@ def execute(
             if service:
                 from network_peer import Peer
                 peer = Peer(sealed_peer, out / "wire", nonce,
-                            allow_denied_dma=manifest["mode"] == "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
+                            allow_denied_dma=manifest["mode"] == "r03-dual-nic-dma-retire")
                 peer.start()
                 try:
                     capture(cmd, out, record, tpm_state=None, swtpm=None, timeout=timeout,

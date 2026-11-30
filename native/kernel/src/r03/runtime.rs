@@ -542,7 +542,7 @@ impl Runtime {
     #[cfg(phikernel_secondary_stage)]
     fn retire_secondary_execution(&mut self, fault: bool) {
         if !dual_execute() || (!fault && self.secondary_closed && !nic_restart()) { return; }
-        if fault != (nic_retire() && !nic_restart()) && !nic_restart() { fail("R04_SECONDARY_RETIRE_MODE"); }
+        if !nic_restart() && fault != nic_retire() { fail("R04_SECONDARY_RETIRE_MODE"); }
         let route = self.secondary_irq.take().unwrap_or_else(|| fail("R04_SECONDARY_IRQ"));
         if (!(nic_restart() && fault) && (!self.secondary_tx_done || self.secondary_irq_count == 0))
             || (nic_restart() && ((fault && route.generation != 1) || (!fault && (route.generation != 2 || !self.secondary_recovered))))

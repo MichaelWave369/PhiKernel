@@ -623,6 +623,8 @@ def verify(
                     and releases[1]["owner_pages"] == 0 and releases[1]["scheduled"] is True
                     and (ready[1]["pid"],ready[1]["a"],ready[1]["b"]) == (1108,2,2)
                     and sr["seq"] < requested["seq"] < injections[0]["seq"]
+                    and any(e["sender"] == 102 and e["receiver"] == 101 and e["operation"] == 16
+                            and e["seq"] < requested["seq"] for e in by_name["r03_ipc"])
                     and after["seq"] < quiet["seq"] < pubs[1]["seq"] < enables[1]["seq"] < admit[1]["seq"]
                     < restart["seq"] < ready[1]["seq"] < recovered["seq"] < completions[0]["seq"] < result["seq"]
                     < commits[0]["seq"] < retires[1]["seq"] < table_releases[1]["seq"] < finish[1]["seq"] < releases[1]["seq"] < final["seq"]

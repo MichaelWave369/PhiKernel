@@ -674,7 +674,8 @@ impl Iommu {
             fail("R04_SECONDARY_TABLE_ADMISSION");
         }
         let frames = core::array::from_fn(|_| memory.page(r.dma_owner));
-        self.bind(r.requester, nic.generation + 1, &frames);
+        let generation = u16::try_from(nic.generation + 1).unwrap_or_else(|_| fail("R04_SECONDARY_GENERATION"));
+        self.bind(r.requester, generation, &frames);
         self.install_interrupt(profile, nic.generation + 1);
         frames
     }
