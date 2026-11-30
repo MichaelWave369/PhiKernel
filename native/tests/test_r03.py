@@ -259,5 +259,41 @@ class SecondaryDmaWireArtifactTests(unittest.TestCase):
                 classify_service_guest(bad, verified_dma_retirement=True)
 
 
+class SecondaryRestartFenceTests(unittest.TestCase):
+    def test_restart_needs_quiet_hardware_and_fresh_identity(self):
+        from r03_verify import verify_nic_restart_receipts
+        quiet = dict(seq=10,vector=66,generation=1,start_tick=20,tick=22,
+                     quiet_ticks=1,drained=1,pba_clear=True,pending=False,in_service=False)
+        restart = dict(seq=12,generation=2,fresh_pid=1108,preauthorized_budget=1,
+                       old_grants_restored=False,primary_preserved=True)
+        drained = [dict(seq=9,vector=66,generation=1,tick=21)]
+        verify_nic_restart_receipts(quiet,restart,drained)
+        for k,value in (("pba_clear",False),("pending",True),("quiet_ticks",0),("drained",2)):
+            with self.assertRaises(ValueError):
+                verify_nic_restart_receipts(dict(quiet,**{k:value}),restart,drained)
+        for k,value in (("fresh_pid",108),("generation",1),("old_grants_restored",True),("primary_preserved",False)):
+            with self.assertRaises(ValueError):
+                verify_nic_restart_receipts(quiet,dict(restart,**{k:value}),drained)
+
+
+class SecondaryRecoveryWaitTests(unittest.TestCase):
+    def test_blocking_wait_requires_authenticated_recovery_and_timer_progress(self):
+        from r03_verify import verify_nic_recovery_wait
+        requested = dict(seq=10,tick=3)
+        blocked = dict(seq=11,tick=3,slot=2,kind="NIC_RECOVERY")
+        recovered = dict(seq=20,tick=5)
+        wake = dict(seq=21,tick=6,slot=2,kind="NIC_RECOVERY")
+        completion = dict(seq=30)
+        verify_nic_recovery_wait([blocked],[wake],requested,recovered,completion)
+        for bad in (dict(wake,seq=19),dict(wake,tick=3),dict(wake,tick=131),
+                    dict(wake,slot=9),dict(wake,kind="NIC_RECOVERY_TIMEOUT")):
+            with self.assertRaises(ValueError):
+                verify_nic_recovery_wait([blocked],[bad],requested,recovered,completion)
+        with self.assertRaises(ValueError):
+            verify_nic_recovery_wait([], [wake], requested,recovered,completion)
+        with self.assertRaises(ValueError):
+            verify_nic_recovery_wait([blocked],[wake,wake],requested,recovered,completion)
+
+
 if __name__ == "__main__":
     unittest.main()

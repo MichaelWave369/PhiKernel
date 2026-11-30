@@ -159,10 +159,22 @@ pub extern "C" fn _start(_role: u64) -> ! {
         sequence: 0,
         arp_replies: 0,
     };
+    let old_nic_route = if u::info(28) == 1 { u::lookup(8).unwrap_or_else(|_| u::exit(2)) } else { 0 };
     u::report(0x420, 1, 0);
     loop {
         let e = u::receive();
         let m = e.message;
+        if e.sender == 0 && e.reply == 0 && m.operation == p::TEST_NIC_RECOVERED && u::info(28) == 1 {
+            let fresh = u::lookup(8).unwrap_or_else(|_| u::exit(2));
+            let mut probe = p::Message::EMPTY;
+            probe.operation = p::NET_DEVICE_INFO;
+            u::expect(old_nic_route != 0 && fresh != old_nic_route
+                && u::send(old_nic_route,&probe) == Err(p::BAD_HANDLE), 5103);
+            let reply = device(p::NET_DEVICE_INFO,&[]).unwrap_or_else(|_| u::exit(2));
+            u::expect(reply.length == 6 && reply.bytes[..6] == net::GUEST_MAC,5104);
+            u::report(0x4e5,2,1);
+            continue;
+        }
         if e.sender == 0 && m.operation == p::PEER_EXIT {
             let owner = m.argument[0];
             let cleaned = sockets.cleanup(owner);

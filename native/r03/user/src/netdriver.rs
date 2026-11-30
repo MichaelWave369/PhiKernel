@@ -69,6 +69,11 @@ impl Driver {
             5001,
         );
         u::expect(info.dma_bytes == 131072 && info.iova == p::IOVA, 5002);
+        if info.device == 48 && info.generation == 2 {
+            let mut stale = p::DeviceInfo::EMPTY;
+            u::expect(u::call(p::DEVICE, cap - 256, &mut stale as *mut _ as u64,
+                core::mem::size_of_val(&stale) as u64) == p::BAD_HANDLE, 5036);
+        }
         let mut notify = [0; 2];
         let c = info.common;
         unsafe {
@@ -341,7 +346,7 @@ pub extern "C" fn _start(role: u64) -> ! {
     loop {
         let e = u::receive();
         let m = e.message;
-        if role == 8 && u::info(27) == 1 && e.sender == 0 && e.reply == 0
+        if role == 8 && (u::info(27) == 1 || (u::info(28) == 1 && driver.info.generation == 1)) && e.sender == 0 && e.reply == 0
             && m.operation == p::TEST_NIC_FAULT && m.length == 0 {
             let inject = m.argument[0];
             u::expect(matches!(inject, 1 | 2), 5034);

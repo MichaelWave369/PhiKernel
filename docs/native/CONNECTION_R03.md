@@ -580,3 +580,70 @@ claim, nor physical NIC qualification. Original artifact links:
 https://github.com/MichaelWave369/PhiKernel/actions/runs/46494363285/artifacts/15413777276
 and https://github.com/MichaelWave369/PhiKernel/actions/runs/46494348968/artifacts/15413783060.
 All 64 VM cases remain mandatory at the repaired head.
+
+### Secondary CPU fault readmission candidate (post-#70)
+
+Separate format-only r03-dual-nic-restart case preserves the prior 64 VM
+gates. Initial NIC PID108/generation1 initializes and serves device info.
+With storage transaction open, client requests a kernel-origin CPU test
+fault and waits. NIC retires hardware/process/DMA and IRQ authority.
+A bounded vector-66 APIC/PBA quiet fence precedes one authorized restart,
+fresh signed ELF load PID1108, new generation-2 context/IRTE/capability
+and scheduler readmission. The unchanged network service rejects its
+original IPC route, queries replacement device info, and allows the
+client to complete the original UDP/ICMP exchange and disk commit.
+Replacement driver rejects the old device capability. Both generations
+must fully reclaim resources; exact peer identity and primary hardware
+binding checks retained. Physical frames may be reused after verified
+release; no claim that physical root addresses can never repeat.
+65 mandatory VM cases. CPU restart only; secondary DMA restart and
+packet traffic inside quarantine remain unqualified. Local Rust/QEMU
+not executed. No physical hardware or release claim.
+
+### Staged-table generation repair (during #71)
+
+Both exact-head native continuity/senses jobs failed the earlier
+r03-dual-grant format case, before the new NIC restart experiment.
+The captured serial traces reach the stage-2 table checkpoint with
+primary generation 1, secondary table generation 1, owner 901 holding
+32 pages, distinct live mappings, NIC reset and bus mastering disabled,
+then panic R04_SECONDARY_TABLE_RETIRE. The host's missing denial
+checkpoint error is a consequence of that kernel panic, not a verifier
+defect. The device's executed generation remains zero in table-only
+staging. The readmission change incorrectly used that value to retire
+the already-published generation-one table. Explicitly distinguish
+table-only generation 1 from executed generations 1 and 2; generation
+2 is allowed only in the bounded restart profile. Continue to require
+exact ledger, raw context/IRTE and DMA mapping readback and invalidation
+before release. Add a pure mechanism regression covering all three
+valid identities and rejected mismatches, including actual ledger
+release rejection at generation zero. No acceptance check relaxed.
+Original artifacts:
+https://github.com/MichaelWave369/PhiKernel/actions/runs/46516136951/artifacts/15424353614
+and https://github.com/MichaelWave369/PhiKernel/actions/runs/46516121109/artifacts/15425297052.
+All 65 cases require fresh qualification; new restart case not reached
+in original failed runs. Local Rust/QEMU not executed.
+
+### Timer-bounded recovery wait repair (during #71)
+
+The staged-table generation repair passed the original 64 real VM cases
+in both native workflows; all 34 mechanism tests also passed. Both new
+restart captures show a real NIC UD2, requester-48 IRTE retirement,
+32 DMA pages and 26 process pages reclaimed, and unchanged primary
+storage binding with 13 primary interrupts at the retirement checkpoint.
+The client then asserted 5405 before the next APIC tick (tick 3 in PR
+run, tick 18 in push run). A fixed 10000-iteration polling loop is not
+a timer deadline. Replace it with an atomic test-report request and
+scheduler block, a 128-tick client deadline, and wake only on the
+generation-two service recovery receipt or timeout. Preserve the
+independent 16-tick APIC/PBA quarantine bound, stale-capability tests,
+hardware readback, real wire exchange and filesystem commit gates.
+Verifier requires exact block/wake identity, elapsed ticks, recovery
+before wake, wake before first queue completion, and rejects timeout,
+wrong slot, missing or duplicate receipts. The request is still
+limited to client slot 2 in the explicit restart profile. No security
+check relaxed. Prior captures do not qualify NIC restart.
+Artifacts:
+https://github.com/MichaelWave369/PhiKernel/actions/runs/46531464823/artifacts/15433236084
+and https://github.com/MichaelWave369/PhiKernel/actions/runs/46531458315/artifacts/15433306442.
+Fresh exact-head CI required for all 65 gates; local Rust/QEMU not run.
