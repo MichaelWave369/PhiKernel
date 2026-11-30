@@ -15,6 +15,17 @@ pub enum Error {
     Stale,
 }
 
+/// Table-only staging publishes generation one before the NIC ever runs.
+/// Active retirement instead requires the exact executed generation.
+pub fn secondary_retirement_generation(device_generation: u64, staged_only: bool,
+                                       restart_allowed: bool) -> Result<u16, Error> {
+    match (device_generation, staged_only, restart_allowed) {
+        (0, true, false) | (1, false, _) => Ok(1),
+        (2, false, true) => Ok(2),
+        _ => Err(Error::Generation),
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Binding {
     pub slot: usize,
@@ -104,6 +115,28 @@ mod tests {
 
     fn frames(base: u64) -> [u64; DMA_PAGES] {
         core::array::from_fn(|i| base + i as u64 * 4096)
+    }
+
+    #[test]
+    fn staged_table_generation_is_distinct_from_device_generation() {
+        assert_eq!(secondary_retirement_generation(0, true, false), Ok(1));
+        assert_eq!(secondary_retirement_generation(1, false, false), Ok(1));
+        assert_eq!(secondary_retirement_generation(1, false, true), Ok(1));
+        assert_eq!(secondary_retirement_generation(2, false, true), Ok(2));
+        for (generation, staged, restart) in [
+            (0, false, false), (0, false, true), (0, true, true),
+            (1, true, false), (2, false, false), (2, true, true), (3, false, true),
+        ] {
+            assert_eq!(secondary_retirement_generation(generation, staged, restart), Err(Error::Generation));
+        }
+        let mut ledger = Ledger::new();
+        let staged = frames(0x200000);
+        ledger.bind(REQUESTERS[1], 1, &staged).unwrap();
+        assert_eq!(ledger.release(REQUESTERS[1], 0), Err(Error::Stale));
+        ledger.release(REQUESTERS[1], secondary_retirement_generation(0, true, false).unwrap()).unwrap();
+        assert_eq!(ledger.check_revoke(REQUESTERS[1], 1), Err(Error::Stale));
+        ledger.bind(REQUESTERS[1], 2, &staged).unwrap();
+        ledger.release(REQUESTERS[1], secondary_retirement_generation(2, false, true).unwrap()).unwrap();
     }
 
     #[test]

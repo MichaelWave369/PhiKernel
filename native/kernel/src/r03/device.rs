@@ -704,13 +704,16 @@ impl Iommu {
         frames: &[u64; p::DMA_PAGES]) {
         let profile = DriverProfile::SecondaryNetwork;
         let r = profile.resources();
-        if !nic.dormant_secondary() || !self.binding_matches(profile, nic.generation, frames)
+        let generation = dma_domains::secondary_retirement_generation(
+            nic.generation, crate::MODE == "r03-dual-grant", crate::MODE == "r03-dual-nic-restart")
+            .unwrap_or_else(|_| fail("R04_SECONDARY_TABLE_GENERATION"));
+        if !nic.dormant_secondary() || !self.binding_matches(profile, u64::from(generation), frames)
             || memory.owned(r.dma_owner) != p::DMA_PAGES
         {
             fail("R04_SECONDARY_TABLE_RETIRE");
         }
-        self.retire_interrupt(profile, nic.generation);
-        self.unbind(r.requester, nic.generation as u16);
+        self.retire_interrupt(profile, u64::from(generation));
+        self.unbind(r.requester, generation);
         if memory.release_owner(r.dma_owner) != p::DMA_PAGES
             || !self.secondary_absent() || memory.owned(r.dma_owner) != 0
         {

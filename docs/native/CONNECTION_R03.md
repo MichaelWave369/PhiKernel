@@ -599,3 +599,27 @@ release; no claim that physical root addresses can never repeat.
 65 mandatory VM cases. CPU restart only; secondary DMA restart and
 packet traffic inside quarantine remain unqualified. Local Rust/QEMU
 not executed. No physical hardware or release claim.
+
+### Staged-table generation repair (during #71)
+
+Both exact-head native continuity/senses jobs failed the earlier
+r03-dual-grant format case, before the new NIC restart experiment.
+The captured serial traces reach the stage-2 table checkpoint with
+primary generation 1, secondary table generation 1, owner 901 holding
+32 pages, distinct live mappings, NIC reset and bus mastering disabled,
+then panic R04_SECONDARY_TABLE_RETIRE. The host's missing denial
+checkpoint error is a consequence of that kernel panic, not a verifier
+defect. The device's executed generation remains zero in table-only
+staging. The readmission change incorrectly used that value to retire
+the already-published generation-one table. Explicitly distinguish
+table-only generation 1 from executed generations 1 and 2; generation
+2 is allowed only in the bounded restart profile. Continue to require
+exact ledger, raw context/IRTE and DMA mapping readback and invalidation
+before release. Add a pure mechanism regression covering all three
+valid identities and rejected mismatches, including actual ledger
+release rejection at generation zero. No acceptance check relaxed.
+Original artifacts:
+https://github.com/MichaelWave369/PhiKernel/actions/runs/46516136951/artifacts/15424353614
+and https://github.com/MichaelWave369/PhiKernel/actions/runs/46516121109/artifacts/15425297052.
+All 65 cases require fresh qualification; new restart case not reached
+in original failed runs. Local Rust/QEMU not executed.
