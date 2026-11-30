@@ -43,7 +43,7 @@ def compile_efi(target_dir: Path, source: str, commit: str, mode: str) -> bytes:
                PHI_BOOT_MODE=mode, CARGO_TARGET_DIR=str(target_dir),
                PHI_USER_PROGRAM=user["path"], PHI_ABI_RS=user["abi_path"])
     env["RUSTFLAGS"] = (f"--remap-path-prefix={REPO}=/src/phikernel "
-                        "--check-cfg=cfg(phikernel_r03) --check-cfg=cfg(phikernel_boot_loader) -C no-redzone=yes -C link-arg=/timestamp:0 -C link-arg=/debug:none")
+                        "--check-cfg=cfg(phikernel_r03) --check-cfg=cfg(phikernel_boot_loader) --check-cfg=cfg(phikernel_secondary_stage) -C no-redzone=yes -C link-arg=/timestamp:0 -C link-arg=/debug:none")
     manifest=NATIVE/"Cargo.toml"
     arguments=[]
     binary="phikernel-native"
@@ -51,7 +51,10 @@ def compile_efi(target_dir: Path, source: str, commit: str, mode: str) -> bytes:
         from r03_deps import prepare
         from r03_userspace import build_services
         config=prepare(NATIVE/"out/r03-dependencies")
-        services=build_services(target_dir/"services",config,network=mode=="r03-network")
+        secondary = mode == "r03-dual-discovery"
+        services=build_services(target_dir/"services",config,network=mode=="r03-network",secondary=secondary)
+        if secondary:
+            env["RUSTFLAGS"] += " --cfg phikernel_secondary_stage"
         for role,record in services.items():
             env["PHI3_"+role.upper()]=record["path"]
             env["PHI3_"+role.upper()+"_MANIFEST"]=record["manifest"]

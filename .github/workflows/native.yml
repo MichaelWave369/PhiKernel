@@ -140,6 +140,8 @@ jobs:
             native/out/ci-dual-discovery/**/BOOTX64.EFI
             native/out/ci-dual-discovery/**/phikernel.img
             native/out/ci-dual-discovery/*.img
+            native/out/ci-dual-discovery/**/*.elf
+            native/out/ci-dual-discovery/**/*.manifest
 
   authenticated-kernel-reference:
     runs-on: ubuntu-24.04

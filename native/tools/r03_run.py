@@ -317,6 +317,7 @@ def execute(
             record["timed_out"],
             require_qi=True,
             dual_discovery=dual,
+            require_secondary_stage=dual,
         )
         record["event_count"] = len(events)
         if readonly or case in (

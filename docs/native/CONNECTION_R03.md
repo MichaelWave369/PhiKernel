@@ -361,3 +361,24 @@ https://github.com/MichaelWave369/PhiKernel/actions/runs/46354976781/artifacts/1
 and
 https://github.com/MichaelWave369/PhiKernel/actions/runs/46354971875/artifacts/15347852095
 .
+
+### Authenticated secondary-driver staging candidate (post-#61)
+
+The actual freestanding NIC driver ELF is now signed for PHINET05
+(00:06.0, vector 66, epoch 1, UID 0, rights 71) and embedded only in the
+combined discovery image. The kernel authenticates its exact image and
+resource warrant, rejects cross-profile substitution and a modified
+signature, and loads its ELF into a private PID-108-owned address space
+while the primary block device is granted. All MMIO/DMA pages must be
+unmapped in that space; the reserved scheduler slot remains empty, and
+no secondary context, IRTE, device capability or lifecycle is published.
+The staged space stays allocated across the primary workload (including
+the existing DMA fault/restart case) and is wiped/reclaimed at teardown.
+Fresh dual discovery runners require the exact signed image and manifest
+hashes, ordered staging/reclamation receipts and unchanged prior denial
+checks. A host verifier test rejects wrong identity, signatures, authority
+and incomplete cleanup. Historical receipts remain readable without this
+new requirement. CI must qualify all 55 existing VM gates. This is actual
+authenticated executable staging, not a scheduled or hardware-authorized
+secondary driver; next comes separately gated hardware admission and
+secondary interrupt handling.
