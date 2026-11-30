@@ -110,6 +110,7 @@ pub struct Runtime {
     case: u64,
     irq_routes: irq_routes::Ledger,
     primary_irq: Option<irq_routes::Route>,
+    restart_fence: Option<irq_routes::RestartFence>,
     irq_total: u64,
     restarts: u64,
     driver_ready: bool,
@@ -202,6 +203,7 @@ impl Runtime {
             case,
             irq_routes: irq_routes::Ledger::new(),
             primary_irq: None,
+            restart_fence: None,
             irq_total: 0,
             restarts: 0,
             driver_ready: false,
@@ -347,7 +349,7 @@ impl Runtime {
         )
     }
     pub fn dispatch(&mut self, previous: Option<usize>, reason: &str) -> *const arch::Return {
-        if self.client_done
+        if self.restart_fence.is_none() && self.client_done
             && self.probe_done
             && self.compute_done
             && self.fs_cleanup
@@ -407,12 +409,12 @@ impl Runtime {
             arch::timer_eoi();
             fail("R03_IRQ_ROUTE_INACTIVE");
         }
-        // Collect an IOMMU fault before returning any completion/error to the
-        // offending service. A completion IRQ can precede the next timer tick.
+        // EOI the current device vector before any fault-driven retirement.
+        // A completion IRQ can precede the next timer tick.
+        if f.vector == 65 {
+            arch::timer_eoi();
+        }
         if f.vector != 32 && self.collect_dma_fault() {
-            if f.vector == 65 {
-                arch::timer_eoi();
-            }
             if let Some(i) = previous {
                 if self.scheduler.states[i] == State::Running {
                     self.scheduler.ready(i).unwrap();
@@ -440,6 +442,7 @@ impl Runtime {
                     fail("R03_WATCHDOG");
                 }
                 self.collect_dma_fault();
+                self.try_restart();
                 if network() {
                     self.wake_services();
                 }
@@ -451,7 +454,21 @@ impl Runtime {
                 self.dispatch(previous, "timer")
             }
             65 => {
-                arch::timer_eoi();
+                if let Some(fence) = self.restart_fence.as_mut() {
+                    if self.device.live || self.primary_irq.is_some() {
+                        fail("R03_IRQ_RETIREMENT_LIVE");
+                    }
+                    fence.retired_irq(self.scheduler.ticks)
+                        .unwrap_or_else(|_| fail("R03_IRQ_RETIREMENT_BOUND"));
+                    emit("r03_retired_irq", format_args!(
+                        ",\"vector\":65,\"generation\":{},\"tick\":{}",
+                        self.device.generation, self.scheduler.ticks));
+                    return if let Some(i) = previous {
+                        self.returned(i)
+                    } else {
+                        self.dispatch(previous, "retired-device-irq")
+                    };
+                }
                 let route = self.irq_routes.deliver(65)
                     .unwrap_or_else(|_| fail("R03_IRQ_ROUTE_INACTIVE"));
                 if Some(route) != self.primary_irq || !self.device.live
@@ -1432,9 +1449,26 @@ impl Runtime {
         }
     }
     fn restart(&mut self) {
-        if self.restarts != 0 || !matches!(self.case, 6 | 7) {
+        if self.restarts != 0 || !matches!(self.case, 6 | 7)
+            || self.restart_fence.is_some() || self.device.live || self.primary_irq.is_some()
+        {
             fail("R03_RESTART_NOT_AUTHORIZED");
         }
+        self.restart_fence = Some(irq_routes::RestartFence::new(self.scheduler.ticks));
+    }
+    fn try_restart(&mut self) {
+        let Some(fence) = self.restart_fence.as_mut() else { return; };
+        let now = self.scheduler.ticks;
+        let (pending, in_service) = arch::device_irq_state(65);
+        if !fence.ready(now, pending, in_service)
+            .unwrap_or_else(|_| fail("R03_IRQ_RETIREMENT_BOUND"))
+        {
+            return;
+        }
+        emit("r03_irq_quiet", format_args!(
+            ",\"vector\":65,\"generation\":{},\"start_tick\":{},\"tick\":{},\"quiet_ticks\":{},\"drained\":{},\"pending\":false,\"in_service\":false",
+            self.device.generation, fence.start, now, fence.quiet_ticks(now), fence.drained));
+        self.restart_fence = None;
         self.retired_cpu += self.scheduler.cpu[0];
         self.scheduler.cpu[0] = 0;
         self.scheduler.blocked[0] = 0;
@@ -1458,6 +1492,7 @@ impl Runtime {
         }
         if self.memory.allocated() != self.baseline
             || self.primary_irq.is_some() || !self.irq_routes.empty()
+            || self.restart_fence.is_some()
             || self.replies.iter().any(|r| r.live)
             || (matches!(self.case, 6 | 7) && (self.restarts != 1 || self.driver_faults != 1))
         {

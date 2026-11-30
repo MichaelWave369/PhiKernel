@@ -52,6 +52,8 @@ FIELDS = {
     "r03_user_fault": "slot:i pid:i vector:i error:i address:i rip:i cs:i root:i",
     "r03_device_revoke": "bdf:i generation:i dma_pages_reclaimed:i bus_master_disabled:b translations_invalidated:b",
     "r03_driver_restart": "generation:i fresh_pid:i preauthorized_budget:i old_grants_restored:b",
+    "r03_retired_irq": "vector:i generation:i tick:i",
+    "r03_irq_quiet": "vector:i generation:i start_tick:i tick:i quiet_ticks:i drained:i pending:b in_service:b",
     "r03_dma_fault": "sid:i iova:i reason:i canary_preserved:b",
     "r03_dma_fault_drain": "sid:i generation:i records:i canary_preserved:b",
     "r03_accounting": "cpu_ticks:i idle_ticks:i total_ticks:i max_ready_wait:i starvation_bound:i",
@@ -538,6 +540,28 @@ def verify(
             and restart["preauthorized_budget"] == 1
             and restart["old_grants_restored"] is False,
             "recovered data restored device authority",
+        )
+    quiet_events = by_name.get("r03_irq_quiet", [])
+    retired_irqs = by_name.get("r03_retired_irq", [])
+    require(not retired_irqs or quiet_events, "retired interrupts lack quiet checkpoint")
+    if quiet_events:
+        quiet = one("r03_irq_quiet")
+        require(fault_case, "unexpected IRQ retirement")
+        revocation = next(e for e in by_name["r03_device_revoke"] if e["generation"] == 1)
+        grant = next(e for e in by_name["r03_device_grant"] if e["generation"] == 2)
+        require(
+            quiet["vector"] == 65 and quiet["generation"] == 1
+            and 1 <= quiet["quiet_ticks"] <= quiet["tick"] - quiet["start_tick"] <= 16
+            and quiet["drained"] == len(retired_irqs) <= 64
+            and quiet["pending"] is False and quiet["in_service"] is False
+            and revocation["seq"] < quiet["seq"] < grant["seq"]
+            and all(
+                e["vector"] == 65 and e["generation"] == 1
+                and revocation["seq"] < e["seq"] < quiet["seq"]
+                and quiet["start_tick"] <= e["tick"] <= quiet["tick"] - quiet["quiet_ticks"]
+                for e in retired_irqs
+            ),
+            "IRQ retirement not bound to revoked generation",
         )
     # Older immutable receipts predate the explicit retirement-drain event.
     # If present, the new event must lie strictly between old grant revocation

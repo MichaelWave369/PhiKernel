@@ -580,6 +580,20 @@ pub fn timer_eoi() {
         ((APIC + 0xb0) as *mut u32).write_volatile(0);
     }
 }
+/// Observe the reference xAPIC's pending and in-service bits for one vector.
+#[cfg(phikernel_r03)]
+pub fn device_irq_state(vector: u16) -> (bool, bool) {
+    if !matches!(vector, 65 | 66 | 67) {
+        fail("R03_IRQ_VECTOR_BOUND");
+    }
+    unsafe {
+        let offset = (vector as usize / 32) * 16;
+        let bit = 1u32 << (vector % 32);
+        let pending = ((APIC + 0x200 + offset) as *const u32).read_volatile() & bit != 0;
+        let in_service = ((APIC + 0x100 + offset) as *const u32).read_volatile() & bit != 0;
+        (pending, in_service)
+    }
+}
 pub fn stop_timer() {
     unsafe {
         ((APIC + 0x320) as *mut u32).write_volatile(1 << 16);
