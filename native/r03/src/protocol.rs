@@ -90,6 +90,7 @@ pub const NET_ECHO: u64 = 52;
 pub const PEER_EXIT: u64 = 256;
 // Kernel-originated, profile-specific test control; never an application grant.
 pub const TEST_NIC_FAULT: u64 = 257;
+pub const TEST_NIC_RECOVERED: u64 = 258;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

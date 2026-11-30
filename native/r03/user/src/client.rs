@@ -42,6 +42,14 @@ fn payload() -> [u8; 304] {
 fn exercise_network() {
     let cap = u::lookup(9).unwrap_or_else(|_| u::exit(2));
     u::expect(u::lookup(8) == Err(p::PERMISSION), 5400);
+    if u::info(28) == 1 {
+        u::report(0x4e4,1,0);
+        for _ in 0..10000 {
+            if u::info(28) == 2 { break; }
+            u::call(p::YIELD,0,0,0);
+        }
+        u::expect(u::info(28) == 2,5405);
+    }
     let mut nonce = [0; 64];
     u::expect(u::call(p::INFO, 14, nonce.as_mut_ptr() as u64, 64) == 32, 5401);
     let mut payload = [0u8; 48];

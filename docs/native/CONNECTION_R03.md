@@ -580,3 +580,22 @@ claim, nor physical NIC qualification. Original artifact links:
 https://github.com/MichaelWave369/PhiKernel/actions/runs/46494363285/artifacts/15413777276
 and https://github.com/MichaelWave369/PhiKernel/actions/runs/46494348968/artifacts/15413783060.
 All 64 VM cases remain mandatory at the repaired head.
+
+### Secondary CPU fault readmission candidate (post-#70)
+
+Separate format-only r03-dual-nic-restart case preserves the prior 64 VM
+gates. Initial NIC PID108/generation1 initializes and serves device info.
+With storage transaction open, client requests a kernel-origin CPU test
+fault and waits. NIC retires hardware/process/DMA and IRQ authority.
+A bounded vector-66 APIC/PBA quiet fence precedes one authorized restart,
+fresh signed ELF load PID1108, new generation-2 context/IRTE/capability
+and scheduler readmission. The unchanged network service rejects its
+original IPC route, queries replacement device info, and allows the
+client to complete the original UDP/ICMP exchange and disk commit.
+Replacement driver rejects the old device capability. Both generations
+must fully reclaim resources; exact peer identity and primary hardware
+binding checks retained. Physical frames may be reused after verified
+release; no claim that physical root addresses can never repeat.
+65 mandatory VM cases. CPU restart only; secondary DMA restart and
+packet traffic inside quarantine remain unqualified. Local Rust/QEMU
+not executed. No physical hardware or release claim.

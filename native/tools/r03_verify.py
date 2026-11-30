@@ -43,6 +43,8 @@ FIELDS = {
     "r04_secondary_enabled": "bdf:i owner:i generation:i vector:i dma_pages:i primary_generation:i mmio_mapped:b bus_master_enabled:b",
     "r04_secondary_irq": "vector:i generation:i owner:i tick:i",
     "r04_retired_nic_irq": "vector:i generation:i tick:i",
+    "r04_nic_quiet": "vector:i generation:i start_tick:i tick:i quiet_ticks:i drained:i pba_clear:b pending:b in_service:b",
+    "r04_nic_restart": "generation:i fresh_pid:i preauthorized_budget:i old_grants_restored:b primary_preserved:b",
     "r04_nic_dma_fault": "sid:i iova:i reason:i canary_preserved:b",
     "r04_nic_dma_drain": "sid:i generation:i records:i canary_preserved:b",
     "r04_storage_peer": "stage:i driver_pid:i driver_root:i service_pid:i service_root:i generation:i dma_sha256:s dma_pages:i irq_count:i binding_verified:b nic_retired:b",
@@ -97,11 +99,13 @@ def require(condition: bool, reason: str) -> None:
 DUAL_LOOKUP_SYSCALL = 4
 DUAL_DEVICE_SYSCALL = 6
 
-def verify_dual_service_routes(ipc: list[dict], denied: list[dict], result: dict) -> None:
-    require(all((e["sender"],e["receiver"]) in ((102,109),(109,108))
-                for e in ipc if e["receiver"] in (108,109) or e["sender"] in (108,109))
+def verify_dual_service_routes(ipc: list[dict], denied: list[dict], result: dict, *, restart: bool = False) -> None:
+    nic_pid = 1108 if restart else 108
+    allowed = ((102,109),(109,108),(109,nic_pid))
+    require(all((e["sender"],e["receiver"]) in allowed
+                for e in ipc if e["receiver"] in (108,109,1108) or e["sender"] in (108,109,1108))
             and {48,49,50,52} <= {e["operation"] for e in ipc if (e["sender"],e["receiver"]) == (102,109)}
-            and {40,41,42} <= {e["operation"] for e in ipc if (e["sender"],e["receiver"]) == (109,108)},
+            and {40,41,42} <= {e["operation"] for e in ipc if (e["sender"],e["receiver"]) == (109,nic_pid)},
             "dual service route evidence missing")
     require(sum(e["slot"] == 2 and e["number"] == DUAL_LOOKUP_SYSCALL and e["result"] == -13
                 for e in denied) == 1
@@ -113,7 +117,7 @@ def verify_dual_service_routes(ipc: list[dict], denied: list[dict], result: dict
     storage_ipc = [e for e in ipc if (e["sender"],e["receiver"]) == (102,101)]
     begins = [e for e in storage_ipc if e["operation"] == 16]
     commits = [e for e in storage_ipc if e["operation"] == 17]
-    net_ipc = [e for e in ipc if (e["sender"],e["receiver"]) in ((102,109),(109,108))]
+    net_ipc = [e for e in ipc if (e["sender"],e["receiver"]) in allowed]
     # Service startup may query device info before the transaction begins.
     workload = [e for e in net_ipc if e["operation"] != 42]
     require(bool(begins) and bool(commits) and bool(workload)
@@ -135,6 +139,18 @@ def verify_secondary_dma_fault(faults: list[dict], drains: list[dict], before: d
                 < finish["seq"] < drain["seq"] < after["seq"],
             "secondary DMA retirement or fault-drain mismatch")
     return fault
+
+
+def verify_nic_restart_receipts(quiet: dict, restart: dict, drained: list[dict]) -> None:
+    require((quiet["vector"],quiet["generation"]) == (66,1)
+            and 1 <= quiet["quiet_ticks"] <= quiet["tick"] - quiet["start_tick"] <= 16
+            and quiet["pba_clear"] is True and quiet["pending"] is False and quiet["in_service"] is False
+            and quiet["drained"] == len(drained) <= 64
+            and all(e["vector"] == 66 and e["generation"] == 1 and quiet["start_tick"] <= e["tick"] < quiet["tick"]
+                    and e["seq"] < quiet["seq"] for e in drained)
+            and (restart["generation"],restart["fresh_pid"],restart["preauthorized_budget"]) == (2,1108,1)
+            and restart["old_grants_restored"] is False and restart["primary_preserved"] is True
+            and quiet["seq"] < restart["seq"], "invalid secondary restart fence or budget")
 
 
 def verify_storage_peer(checks: list[dict], driver: dict, service: dict) -> None:
@@ -241,7 +257,7 @@ def verify(
     if dual_discovery:
         require(not network_profile and boot_profile is None and (case in ("format", "dma-fault") or (manifest["mode"] == "r03-dual-service" and case == "driver-fault")) and require_qi,
                 "invalid dual discovery profile")
-        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire")
+        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
     require(
         case in case_numbers and manifest["mode"] in modes,
         "wrong reference case",
@@ -353,11 +369,12 @@ def verify(
         "wrong isolated device",
     )
     exchange = manifest["mode"] == "r03-dual-exchange"
+    nic_restart = manifest["mode"] == "r03-dual-nic-restart"
     nic_dma_retire = manifest["mode"] == "r03-dual-nic-dma-retire"
-    nic_retire = manifest["mode"] in ("r03-dual-nic-retire", "r03-dual-nic-dma-retire")
-    service = manifest["mode"] in ("r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire")
+    nic_retire = manifest["mode"] in ("r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
+    service = manifest["mode"] in ("r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
     require(not nic_retire or case == "format", "wrong secondary fault case")
-    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire")
+    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
     live_fault = service and case in ("driver-fault", "dma-fault")
     require(not active_nic or case == "format" or live_fault, "wrong secondary execution case")
     secondary = by_name.get("r04_secondary_denied", [])
@@ -400,7 +417,9 @@ def verify(
     if require_secondary_stage or by_name.get("r04_secondary_stage") or by_name.get("r04_secondary_stage_release"):
         require(dual_discovery, "secondary staging outside dual discovery")
         stage = one("r04_secondary_stage")
-        release = one("r04_secondary_stage_release")
+        releases = by_name.get("r04_secondary_stage_release", [])
+        require(len(releases) == (2 if nic_restart else 1), "wrong secondary stage release count")
+        release = releases[0]
         expected = manifest["native_services"].get("secondarydriver")
         verify_secondary_stage(stage, release, expected, active=active_nic)
         admits = by_name.get("r03_process_admit", [])
@@ -410,6 +429,7 @@ def verify(
                         or ((e["slot"] < 8 or (service and e["slot"] == 9)) and e["pid"] != stage["owner"] and e["root"] != stage["root"])
                         for e in admits if e["seq"] < release["seq"])
                 and all((active_nic and e["slot"] == 8 and e["pid"] == stage["owner"])
+                        or (nic_restart and e["slot"] == 8 and e["pid"] == 1108)
                         or ((e["slot"] < 8 or (service and e["slot"] == 9)) and e["pid"] != stage["owner"]) for e in finishes)
                 and all(e["root"] != stage["root"] for e in by_name.get("r03_image_activate", []))
                 and secondary[0]["seq"] < min(e["seq"] for e in by_name["r03_device_grant"])
@@ -421,9 +441,11 @@ def verify(
     table_checks = by_name.get("r04_secondary_tables", [])
     if grant_profile:
         require(dual_discovery and require_secondary_stage, "grant profile requires staging")
-        published = one("r04_irte_publish")
-        retired = one("r04_irte_retire")
-        released = one("r04_secondary_tables_release")
+        pubs, retires, table_releases = (by_name.get(k, []) for k in
+            ("r04_irte_publish","r04_irte_retire","r04_secondary_tables_release"))
+        require(len(pubs) == len(retires) == len(table_releases) == (2 if nic_restart else 1),
+                "wrong secondary hardware lifecycle count")
+        published, retired, released = pubs[0], retires[0], table_releases[0]
         checks = [0] if active_nic else ([0, 1, 2] if case == "dma-fault" else [0, 2])
         require([e["stage"] for e in table_checks] == checks, "missing concurrent table checks")
         for e in table_checks:
@@ -457,7 +479,9 @@ def verify(
                 ("r04_irte_publish", "r04_irte_retire", "r04_secondary_tables_release")),
                 "unexpected secondary table authority")
     if active_nic:
-        enabled = one("r04_secondary_enabled")
+        enables = by_name.get("r04_secondary_enabled", [])
+        require(len(enables) == (2 if nic_restart else 1), "wrong secondary enable count")
+        enabled = enables[0]
         stage = one("r04_secondary_stage")
         finish = [e for e in by_name.get("r03_process_finish", []) if e["slot"] == 8]
         admit = [e for e in by_name.get("r03_process_admit", []) if e["slot"] == 8]
@@ -465,7 +489,7 @@ def verify(
         tx = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x4e0]
         completions = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x403]
         ready = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x402]
-        require(len(admit) == len(finish) == len(ready) == 1 and bool(irqs)
+        require(len(admit) == len(finish) == len(ready) == (2 if nic_restart else 1) and bool(irqs)
                 and (not tx and len(completions) >= 4 if service else
                      len(tx) == 1 and len(completions) == (3 if exchange else 1)),
                 "missing actual secondary execution/IRQ")
@@ -476,14 +500,14 @@ def verify(
                 and admit[0]["root"] == stage["root"] and admit[0]["entry"] == stage["entry"]
                 and ready[0]["a"] == 1 and ready[0]["b"] == 2
                 and completions[0]["a"] == 1 and completions[0]["b"] == 0
-                and admit[0]["seq"] < ready[0]["seq"] < completions[0]["seq"] < retired["seq"]
+                and (nic_restart or admit[0]["seq"] < ready[0]["seq"] < completions[0]["seq"] < retired["seq"])
                 and (service or (tx[0]["a"] == (int(nonce[:8],16) & 0x3fffffff) and tx[0]["b"] == 60
                     and completions[0]["seq"] < tx[0]["seq"] < retired["seq"]))
-                and all(e["vector"] == 66 and e["generation"] == 1 and e["owner"] == 108
-                        and admit[0]["seq"] < e["seq"] < retired["seq"] for e in irqs)
-                and released["seq"] < finish[0]["seq"] < one("r04_secondary_stage_release")["seq"]
+                and all(e["vector"] == 66 and any(e["generation"] == j+1 and e["owner"] == a["pid"]
+                        and a["seq"] < e["seq"] < retires[j]["seq"] for j,a in enumerate(admit)) for e in irqs)
+                and released["seq"] < finish[0]["seq"] < release["seq"]
                 < revokes_for_tables[-1]["seq"]
-                and finish[0]["pages_reclaimed"] == one("r04_secondary_stage_release")["pages_reclaimed"]
+                and finish[0]["pages_reclaimed"] == release["pages_reclaimed"]
                 and finish[0]["state"] == ("FAULTED" if nic_retire else "TERMINATED"),
                 "secondary execution authority or teardown mismatch")
         rx = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x4e1]
@@ -520,7 +544,7 @@ def verify(
                 and any(e["slot"] == 9 and e["code"] == 0x421 and e["a"] >= 7 and e["b"] == 2 for e in reports_all),
                 "network service result or reclamation absent")
         verify_dual_service_routes(by_name.get("r03_ipc", []),
-                                   by_name.get("r03_syscall_denied", []), result)
+                                   by_name.get("r03_syscall_denied", []), result, restart=nic_restart)
     peer_checks = by_name.get("r04_live_peer", [])
     if live_fault:
         driver_admit = [e for e in by_name["r03_process_admit"] if e["slot"] == 8]
@@ -570,7 +594,8 @@ def verify(
         require(len(injections) == 1 and bool(commits)
                 and (injections[0]["a"],injections[0]["b"]) == (1,2 if nic_dma_retire else 1)
                 and finish[0]["reason"] == ("SECONDARY_DMA_FAULT" if nic_dma_retire else "SECONDARY_CPU_FAULT")
-                and result["seq"] < injections[0]["seq"] < before["seq"] < fault["seq"]
+                and (nic_restart or result["seq"] < injections[0]["seq"])
+                and injections[0]["seq"] < before["seq"] < fault["seq"]
                 < retired["seq"] < released["seq"] < finish[0]["seq"] < after["seq"]
                 < commits[0]["seq"] < final["seq"] < revokes_for_tables[-1]["seq"]
                 and len(grants_for_tables) == len(revokes_for_tables) == 1
@@ -579,10 +604,43 @@ def verify(
                 and all(e["vector"] == 66 and e["generation"] == 1
                         and after["seq"] < e["seq"] < final["seq"] for e in retired_nic_irqs),
                 "NIC fault not contained before actual continued storage commit")
+        if nic_restart:
+            quiet, restart = one("r04_nic_quiet"), one("r04_nic_restart")
+            requested, recovered = report(2,0x4e4), report(9,0x4e5)
+            denial = by_name.get("r03_syscall_denied", [])
+            verify_nic_restart_receipts(quiet,restart,retired_nic_irqs)
+            require((requested["a"],requested["b"],recovered["a"],recovered["b"]) == (1,0,2,1)
+                    and (admit[0]["pid"],admit[1]["pid"],finish[1]["pid"],finish[1]["state"]) == (108,1108,1108,"TERMINATED")
+                    and (enables[1]["bdf"],enables[1]["owner"],enables[1]["generation"],enables[1]["vector"],
+                         enables[1]["dma_pages"],enables[1]["primary_generation"]) == (48,1108,2,66,32,1)
+                    and enables[1]["mmio_mapped"] is True and enables[1]["bus_master_enabled"] is True
+                    and all((e["bdf"],e["generation"],e["vector"],e["index"]) == (48,2,66,1)
+                            and e["queue_drained"] is True for e in (pubs[1],retires[1]))
+                    and (table_releases[1]["owner"],table_releases[1]["pages_reclaimed"],table_releases[1]["primary_generation"]) == (901,32,1)
+                    and table_releases[1]["primary_preserved"] is True and table_releases[1]["secondary_absent"] is True
+                    and releases[1]["owner"] == 1108 and releases[1]["root"] == admit[1]["root"]
+                    and releases[1]["pages_reclaimed"] == finish[1]["pages_reclaimed"]
+                    and releases[1]["owner_pages"] == 0 and releases[1]["scheduled"] is True
+                    and (ready[1]["pid"],ready[1]["a"],ready[1]["b"]) == (1108,2,2)
+                    and sr["seq"] < requested["seq"] < injections[0]["seq"]
+                    and after["seq"] < quiet["seq"] < pubs[1]["seq"] < enables[1]["seq"] < admit[1]["seq"]
+                    < restart["seq"] < ready[1]["seq"] < recovered["seq"] < completions[0]["seq"] < result["seq"]
+                    < commits[0]["seq"] < retires[1]["seq"] < table_releases[1]["seq"] < finish[1]["seq"] < releases[1]["seq"] < final["seq"]
+                    and all(e["pid"] == 1108 and ready[1]["seq"] < e["seq"] < retires[1]["seq"] for e in completions)
+                    and any(e["generation"] == 2 and recovered["seq"] < e["seq"] < result["seq"] for e in irqs)
+                    and any(e["slot"] == 9 and e["number"] == 3 and e["result"] == -9
+                            and ready[1]["seq"] < e["seq"] < recovered["seq"] for e in denial)
+                    and any(e["slot"] == 8 and e["number"] == 6 and e["result"] == -9
+                            and admit[1]["seq"] < e["seq"] < ready[1]["seq"] for e in denial)
+                    and all(e["operation"] == 42 for e in by_name["r03_ipc"] if e["receiver"] == 108)
+                    and all(e["seq"] < retired["seq"] for e in by_name["r03_ipc"] if e["receiver"] == 108),
+                    "secondary generation-2 recovery or stale capability denial absent")
     else:
         require(not storage_checks and not retired_nic_irqs
                 and not by_name.get("r04_nic_dma_fault") and not by_name.get("r04_nic_dma_drain"),
                 "unexpected terminal NIC fault evidence")
+    if not nic_restart:
+        require(not by_name.get("r04_nic_quiet") and not by_name.get("r04_nic_restart"), "unexpected secondary readmission")
     services = one("r03_services_start")
     require(
         services["case"] == case_numbers[case]

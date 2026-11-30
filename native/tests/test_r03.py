@@ -259,5 +259,22 @@ class SecondaryDmaWireArtifactTests(unittest.TestCase):
                 classify_service_guest(bad, verified_dma_retirement=True)
 
 
+class SecondaryRestartFenceTests(unittest.TestCase):
+    def test_restart_needs_quiet_hardware_and_fresh_identity(self):
+        from r03_verify import verify_nic_restart_receipts
+        quiet = dict(seq=10,vector=66,generation=1,start_tick=20,tick=22,
+                     quiet_ticks=1,drained=1,pba_clear=True,pending=False,in_service=False)
+        restart = dict(seq=12,generation=2,fresh_pid=1108,preauthorized_budget=1,
+                       old_grants_restored=False,primary_preserved=True)
+        drained = [dict(seq=9,vector=66,generation=1,tick=21)]
+        verify_nic_restart_receipts(quiet,restart,drained)
+        for k,value in (("pba_clear",False),("pending",True),("quiet_ticks",0),("drained",2)):
+            with self.assertRaises(ValueError):
+                verify_nic_restart_receipts(dict(quiet,**{k:value}),restart,drained)
+        for k,value in (("fresh_pid",108),("generation",1),("old_grants_restored",True),("primary_preserved",False)):
+            with self.assertRaises(ValueError):
+                verify_nic_restart_receipts(quiet,dict(restart,**{k:value}),drained)
+
+
 if __name__ == "__main__":
     unittest.main()
