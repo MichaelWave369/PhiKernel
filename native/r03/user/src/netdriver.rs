@@ -291,8 +291,23 @@ impl Driver {
     }
 }
 #[no_mangle]
-pub extern "C" fn _start(_role: u64) -> ! {
+pub extern "C" fn _start(role: u64) -> ! {
     let mut driver = Driver::open();
+    if role == 8 {
+        u::expect(driver.info.device == 48 && driver.info.generation == 1 && driver.info.inject == 0, 5030);
+        let cookie = u::info(1);
+        let mut frame = [0u8; 60];
+        frame[..6].copy_from_slice(&[2,0,0,0,0,1]);
+        frame[6..12].copy_from_slice(&net::GUEST_MAC);
+        frame[12..14].copy_from_slice(&[0x88,0xb5]);
+        frame[14..26].copy_from_slice(b"PHI-NIC-EXEC");
+        frame[26..34].copy_from_slice(&cookie.to_le_bytes());
+        u::expect(driver.transmit(&frame, false).is_ok(), 5031);
+        u::report(0x4e0, cookie, 60);
+        // Park without exposing a network service or accepting an IPC route.
+        let _ = u::receive();
+        u::exit(2);
+    }
     if driver.info.inject != 0 {
         u::report(0x4f0, driver.info.generation, driver.info.inject);
         if driver.info.inject == 1 {

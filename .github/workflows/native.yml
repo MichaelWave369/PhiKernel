@@ -120,6 +120,12 @@ jobs:
             --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+      - name: Execute authenticated secondary driver and verify actual frame
+        run: |
+          python native/tools/dual_discovery_suite.py --active --out native/out/ci-dual-execute \
+            --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
       - name: Preserve exact source, images, raw logs and disposable data snapshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -157,6 +163,16 @@ jobs:
             native/out/ci-dual-grant/*.img
             native/out/ci-dual-grant/**/*.elf
             native/out/ci-dual-grant/**/*.manifest
+            native/out/ci-dual-execute/**/*.json
+            native/out/ci-dual-execute/**/*.log
+            native/out/ci-dual-execute/**/qemu.stdout
+            native/out/ci-dual-execute/**/qemu.stderr
+            native/out/ci-dual-execute/**/BOOTX64.EFI
+            native/out/ci-dual-execute/**/phikernel.img
+            native/out/ci-dual-execute/*.img
+            native/out/ci-dual-execute/**/*.elf
+            native/out/ci-dual-execute/**/*.manifest
+            native/out/ci-dual-execute/**/secondary-wire.bin
 
   authenticated-kernel-reference:
     runs-on: ubuntu-24.04

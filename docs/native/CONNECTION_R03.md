@@ -403,3 +403,23 @@ traffic are granted. This qualifies table publication/retirement only
 if exact-head CI passes two additional real VM cases, format and DMA-fault,
 bringing the mandatory suite to 57. Active device delivery and concurrent
 I/O remain next gates. Physical hardware/release remain unqualified.
+
+### Authenticated secondary ring-3 execution candidate (post-#63)
+
+The separate r03-dual-execute format-only reference retains the prior 57
+VM cases and adds one new case. It takes the authenticated staged NIC
+ELF and prepared hardware tables, maps the NIC's four private MMIO pages
+and 32 DMA frames into the distinct PID-108 address space, sets MSI-X
+remappable handle 1, enables bus mastering, and admits slot 8 with a
+separate capability, lifecycle and IRQ route. Actual vector 66 delivery
+is accounted independently of vector 65. The ring-3 NIC driver performs
+one bounded TX with a boot-cookie challenge through the isolated QEMU
+socket, then parks without publishing a network service. The independent
+host validates exact length-prefixed bytes and the boot cookie, allowing
+only the previously observed exact firmware startup frame as an optional
+prefix. Storage still executes its unchanged filesystem workload, and
+the secondary hardware is retired, DMA reclaimed and its process closed
+before primary teardown. New verifier receipts bind the ELF, IRQ, TX,
+hardware enable, table retirement and process cleanup; no claim of full
+concurrent networking service or active cross-device fault recovery.
+Local Rust/QEMU not executed; exact-head CI required (58 total VM cases).
