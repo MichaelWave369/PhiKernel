@@ -38,6 +38,8 @@ FIELDS = {
     "r03_pci_device": "bdf:i vendor:i device_id:i root_functions:i mmio_pages:i msix_table_private:b",
     "r03_iommu": "register_base:i cap:i ecap:i translation_enabled:b interrupt_remapping:b compatibility_interrupts:b address_bits:i default_deny:b",
     "r03_device_grant": "bdf:i owner:i generation:i dma_pages:i iova:i irq:i iommu:b interrupt_remapping:b",
+    "r03_irte_publish": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
+    "r03_irte_retire": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
     "r03_process_admit": "slot:i pid:i uid:i root:i entry:i rights:i image_sha256:s signature_verified:b",
     "r03_services_start": "case:i processes:i kernel_handles_files:b kernel_drives_block_queue:b models_privileged:b",
     "r03_dispatch": "previous:i next:i ready_mask:i tick:i reason:s",
@@ -86,6 +88,7 @@ def verify(
     *,
     boot_profile: str | None = None,
     network_profile: bool = False,
+    require_qi: bool = False,
 ) -> list[dict]:
     require(
         type(network_profile) is bool
@@ -244,6 +247,10 @@ def verify(
     idle = 0
     grants = {}
     revoked = set()
+    qi_active = None
+    qi_retired = set()
+    qi_token = 0
+    qi_enabled = require_qi or bool(by_name.get("r03_irte_publish") or by_name.get("r03_irte_retire"))
     reports = []
     application_epochs = []
     roles = {
@@ -293,6 +300,30 @@ def verify(
                     "wrong signing scope",
                 )
                 application_epochs.append(event["epoch"])
+        elif name in ("r03_irte_publish", "r03_irte_retire"):
+            generation = event["generation"]
+            require(
+                event["bdf"] == 40 and event["vector"] == 65 and event["index"] == 0
+                and qi_token < event["token"] <= 0xffffffff
+                and event["queue_drained"] is True,
+                "invalid hardware interrupt invalidation receipt",
+            )
+            qi_token = event["token"]
+            if name == "r03_irte_publish":
+                require(
+                    qi_active is None and generation == len(grants) + 1
+                    and (generation == 1 or generation - 1 in revoked),
+                    "interrupt entry published before prior retirement",
+                )
+                qi_active = generation
+            else:
+                require(
+                    qi_active == generation and generation in grants
+                    and generation not in qi_retired and generation not in revoked,
+                    "interrupt entry retired outside current generation",
+                )
+                qi_active = None
+                qi_retired.add(generation)
         elif name == "r03_device_grant":
             generation = event["generation"]
             require(
@@ -309,6 +340,7 @@ def verify(
                 not grants or generation - 1 in revoked,
                 "old device authority survived restart",
             )
+            require(not qi_enabled or qi_active == generation, "device granted without completed IRTE publication")
             grants[generation] = event["owner"]
         elif name == "r03_device_revoke":
             generation = event["generation"]
@@ -320,6 +352,7 @@ def verify(
                 and event["translations_invalidated"] is True,
                 "incomplete device revocation",
             )
+            require(not qi_enabled or generation in qi_retired, "DMA revoked without completed IRTE retirement")
             revoked.add(generation)
         elif name == "r03_tick":
             ticks += 1
@@ -378,6 +411,7 @@ def verify(
                 "unexpected user fault",
             )
         elif name == "r03_irq":
+            require(not qi_enabled or qi_active == event["generation"], "IRQ delivered without active IRTE")
             require(
                 event["vector"] == 65
                 and event["generation"] in grants
@@ -445,6 +479,7 @@ def verify(
         and not live,
         "no complete native teardown",
     )
+    require(not qi_enabled or (qi_active is None and qi_retired == revoked), "interrupt entry survived teardown")
     end = one("r03_complete")
     require(
         end["case"] == case_numbers[case]

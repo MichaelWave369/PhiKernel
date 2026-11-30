@@ -18,12 +18,14 @@ def verify(
     peer: dict,
     guest_wire: bytes,
     host_wire: bytes,
+    *,
+    require_qi: bool = False,
 ) -> list[dict]:
     require(
         case in CASES and manifest["mode"] == "r03-network", "wrong network profile"
     )
     events = native_verify(
-        raw, manifest, nonce, case, returncode, timed_out, network_profile=True
+        raw, manifest, nonce, case, returncode, timed_out, network_profile=True, require_qi=require_qi
     )
     require(
         set(peer)

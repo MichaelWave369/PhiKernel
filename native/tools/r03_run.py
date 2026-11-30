@@ -300,6 +300,7 @@ def execute(
             case,
             record["returncode"],
             record["timed_out"],
+            require_qi=True,
         )
         record["event_count"] = len(events)
         if readonly or case in (

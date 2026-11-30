@@ -3,7 +3,7 @@
 use super::memory::{Memory, Space, NX, UC, WRITE};
 use crate::{emit, fail, io};
 use core::sync::atomic::{fence, Ordering};
-use phikernel_native_r03::{dma_domains, image_manifest::{DriverProfile, DriverWarrant}, irq_routes, protocol as p};
+use phikernel_native_r03::{dma_domains, image_manifest::{DriverProfile, DriverWarrant}, irq_routes, protocol as p, vtd_queue};
 pub const BDF: u16 = dma_domains::REQUESTERS[0];
 pub fn selected_profile() -> DriverProfile {
     if crate::MODE == "r03-network" { DriverProfile::PrimaryNetwork }
@@ -255,6 +255,7 @@ impl Device {
             fail("R03_DEVICE_DMA_OWNER_COUNT");
         }
         iommu.bind(resources.requester, self.generation as u16, &self.dma);
+        iommu.install_interrupt(self.profile, self.generation);
         unsafe {
             // All entries remain masked except the sole authorized entry.
             for i in 0..self.msix_layout.entries {
@@ -318,6 +319,7 @@ impl Device {
         {
             fail("R03_DEVICE_REVOKE_READBACK");
         }
+        iommu.retire_interrupt(self.profile, self.generation);
         iommu.unbind(BDF, self.generation as u16);
         let pages = memory.release_owner(self.profile.resources().dma_owner);
         if pages != p::DMA_PAGES {
@@ -352,7 +354,12 @@ pub struct Iommu {
     pt: [u64; dma_domains::DOMAINS],
     domains: dma_domains::Ledger,
     cap: u64,
-    ecap: u64,
+    irt: u64,
+    queue: u64,
+    completion: u64,
+    tail: u64,
+    token: u32,
+    irq_generation: u64,
     commands: u32,
 }
 impl Iommu {
@@ -360,10 +367,10 @@ impl Iommu {
         let base = memory.mmio(physical);
         let cap = unsafe { read64(base + 8) };
         let ecap = unsafe { read64(base + 16) };
-        if cap & 0x200 == 0 || ecap & 8 == 0 || unsafe { read32(base) } == u32::MAX {
+        if cap & 0x200 == 0 || ecap & 0xa != 0xa || unsafe { read32(base) } == u32::MAX {
             fail("R03_IOMMU_CAPABILITY");
         }
-        if unsafe { read32(base + 28) } & ((1 << 31) | (1 << 25)) != 0 {
+        if unsafe { read32(base + 28) } & ((1 << 31) | (1 << 26) | (1 << 25)) != 0 {
             fail("R03_IOMMU_ALREADY_OWNED");
         }
         let root = memory.page(IOMMU_OWNER);
@@ -380,12 +387,14 @@ impl Iommu {
             }
         }
         let irt = memory.page(IOMMU_OWNER);
+        let queue = memory.page(IOMMU_OWNER);
+        let completion = memory.page(IOMMU_OWNER);
         unsafe {
             write64(root, context | 1);
-            let route = selected_profile().resources();
-            // Only primary IRTE 0 is present. The secondary entry remains zero.
-            write64(irt + route.irte as u64 * 16, 1 | ((route.vector as u64) << 16));
-            write64(irt + route.irte as u64 * 16 + 8, route.requester as u64 | (1 << 18));
+            // All interrupt entries start absent, including the primary. Only
+            // authenticated device assignment can publish an active entry.
+            write64(base + 0x88, 0);
+            write64(base + 0x90, queue);
             write32(base + 0x38, 1 << 31);
             write64(base + 0x20, root);
         }
@@ -396,10 +405,17 @@ impl Iommu {
             pt,
             domains: dma_domains::Ledger::new(),
             cap,
-            ecap,
+            irt,
+            queue,
+            completion,
+            tail: 0,
+            token: 0,
+            irq_generation: 0,
             commands: 0,
         };
         value.command(30);
+        value.commands |= 1 << 26;
+        value.command(26);
         unsafe {
             write64(base + 0xb8, irt | 7);
         }
@@ -423,34 +439,94 @@ impl Iommu {
         }
         fail("R03_IOMMU_COMMAND_TIMEOUT")
     }
-    fn invalidate(&mut self) {
-        fence(Ordering::SeqCst);
+    /// QI stays enabled for this reference boot. Register-based context and
+    /// IOTLB invalidation is not mixed with queued invalidation.
+    fn invalidate(&mut self) -> u32 {
+        if unsafe { read32(self.base + 0x1c) } & (1 << 26) == 0
+            || unsafe { read64(self.base + 0x80) } != self.tail
+            || unsafe { read64(self.base + 0x88) } != self.tail
+            || unsafe { read32(self.base + 0x34) } & vtd_queue::QI_ERROR_MASK != 0
+        {
+            fail("R03_QI_NOT_IDLE");
+        }
+        let next = vtd_queue::next_tail(self.tail)
+            .unwrap_or_else(|| fail("R03_QI_TAIL_BOUND"));
+        self.token = self.token.checked_add(1).unwrap_or_else(|| fail("R03_QI_TOKEN_EXHAUSTED"));
+        let batch = vtd_queue::batch(self.cap, self.completion, self.token)
+            .unwrap_or_else(|| fail("R03_QI_DESCRIPTOR"));
         unsafe {
-            write64(self.base + 0x28, (1 << 63) | (1 << 61));
-        }
-        let mut done = false;
-        for _ in 0..1000000 {
-            if unsafe { read64(self.base + 0x28) } & (1 << 63) == 0 {
-                done = true;
-                break;
+            write32(self.completion, 0);
+            for (i, words) in batch.iter().enumerate() {
+                let at = self.queue + self.tail + i as u64 * 16;
+                write64(at, words[0]);
+                write64(at + 8, words[1]);
             }
+            fence(Ordering::SeqCst);
+            write64(self.base + 0x88, next);
         }
-        if !done {
-            fail("R03_CONTEXT_INVALIDATION");
+        for _ in 0..1000000 {
+            let faults = unsafe { read32(self.base + 0x34) };
+            if faults & vtd_queue::QI_ERROR_MASK != 0 {
+                fail("R03_QI_HARDWARE_ERROR");
+            }
+            let head = unsafe { read64(self.base + 0x80) };
+            let observed = unsafe { read32(self.completion) };
+            if vtd_queue::completed(head, next, observed, self.token, faults) {
+                fence(Ordering::SeqCst);
+                self.tail = next;
+                return self.token;
+            }
+            core::hint::spin_loop();
         }
-        let offset = ((self.ecap >> 8) & 0x3ff) * 16 + 8;
+        fail("R03_QI_COMPLETION_TIMEOUT")
+    }
+    fn interrupt_entry(&self, profile: DriverProfile) -> u64 {
+        let r = profile.resources();
+        if profile != selected_profile() || r.requester != BDF || r.irte != 0 {
+            fail("R03_IRTE_PROFILE_DENIED");
+        }
+        self.irt + r.irte as u64 * 16
+    }
+    fn install_interrupt(&mut self, profile: DriverProfile, generation: u64) {
+        let at = self.interrupt_entry(profile);
+        if self.irq_generation != 0 || generation == 0
+            || unsafe { read64(at) } != 0 || unsafe { read64(at + 8) } != 0
+        {
+            fail("R03_IRTE_ALREADY_OWNED");
+        }
+        let res = profile.resources();
         unsafe {
-            write64(
-                self.base + offset,
-                (1 << 63) | (1 << 60) | (1 << 49) | (1 << 48),
-            );
+            write64(at + 8, res.requester as u64 | (1 << 18));
+            fence(Ordering::SeqCst);
+            write64(at, 1 | ((res.vector as u64) << 16));
         }
-        for _ in 0..1000000 {
-            if unsafe { read64(self.base + offset) } & (1 << 63) == 0 {
-                return;
-            }
+        let token = self.invalidate();
+        self.irq_generation = generation;
+        emit("r03_irte_publish", format_args!(
+            ",\"bdf\":{},\"generation\":{},\"vector\":{},\"index\":{},\"token\":{},\"queue_drained\":true",
+            res.requester, generation, res.vector, res.irte, token));
+    }
+    fn retire_interrupt(&mut self, profile: DriverProfile, generation: u64) {
+        let at = self.interrupt_entry(profile);
+        if generation == 0 || self.irq_generation != generation
+            || unsafe { read64(at) } & 1 == 0
+        {
+            fail("R03_IRTE_RETIRE_IDENTITY");
         }
-        fail("R03_IOTLB_INVALIDATION")
+        unsafe {
+            write64(at, 0);
+            fence(Ordering::SeqCst);
+            write64(at + 8, 0);
+        }
+        let token = self.invalidate();
+        if unsafe { read64(at) } != 0 || unsafe { read64(at + 8) } != 0 {
+            fail("R03_IRTE_RETIRE_READBACK");
+        }
+        self.irq_generation = 0;
+        let res = profile.resources();
+        emit("r03_irte_retire", format_args!(
+            ",\"bdf\":{},\"generation\":{},\"vector\":{},\"index\":{},\"token\":{},\"queue_drained\":true",
+            res.requester, generation, res.vector, res.irte, token));
     }
     pub fn bind(&mut self, bdf: u16, generation: u16, frames: &[u64; p::DMA_PAGES]) {
         // Only the existing device has signed admission and interrupt routing.

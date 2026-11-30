@@ -200,6 +200,7 @@ def execute(
             case,
             record["returncode"],
             record["timed_out"],
+            require_qi=True,
         )
         record.update(
             boot_event_count=len(proof["boot_events"]),
