@@ -494,3 +494,23 @@ https://github.com/MichaelWave369/PhiKernel/actions/runs/46398360932/artifacts/1
 and
 https://github.com/MichaelWave369/PhiKernel/actions/runs/46398348650/artifacts/15368827638
 .
+
+### Active primary-driver recovery beside a live network service (post-#67)
+
+The r03-dual-service suite retains its format case and adds primary CPU
+fault and DMA-denial cases (62 mandatory real VM executions total).
+The original primary block driver waits for the independently initialized
+secondary NIC/service only in the new fault cases, then injects at the
+first post-ready block request. Kernel readback checkpoints before fault,
+after primary revocation, and after generation-2 admission require the
+same active secondary lifecycle, IRQ route, private process roots, owned
+DMA frames and actual requester-48 context/IRTE. The primary is absent at
+the middle checkpoint; the secondary remains admitted throughout.
+The verifier binds all three checkpoints to actual primary fault and
+revocation/restart receipts and requires subsequent real secondary IRQ
+and ring-3 queue completion, UDP/ICMP wire exchange within the original
+filesystem transaction, persistent disk verification and full teardown.
+Negative tests reject changed peer identity, frame digest, lost binding
+and incomplete checkpoints. No claim of traffic during the short IRQ
+quarantine itself, secondary-driver fault/restart, physical hardware or
+release qualification. Exact-head CI required; local Rust/QEMU not run.

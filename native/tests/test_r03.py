@@ -187,5 +187,24 @@ class DualServiceRouteTests(unittest.TestCase):
             verify_dual_service_routes(ipc[:-1]+[event(102,101,17,7)], denied, result)
 
 
+class LivePeerRecoveryTests(unittest.TestCase):
+    def test_peer_identity_survives_primary_generation_change(self):
+        from r03_verify import verify_live_peer
+        base = dict(nic_pid=108,nic_root=4096,nic_generation=1,service_pid=109,
+                    service_root=8192,nic_pages=20,service_pages=12,dma_pages=32,
+                    dma_sha256="a"*64,irq_count=0,binding_verified=True)
+        rows = [dict(base,stage=i,primary_generation=g,primary_live=live)
+                for i,g,live in ((0,1,True),(1,1,False),(2,2,True))]
+        driver = dict(pid=108,root=4096)
+        service = dict(pid=109,root=8192)
+        verify_live_peer(rows,driver,service)
+        for k,value in (("nic_root",12288),("service_pid",1109),("nic_generation",2),
+                        ("dma_sha256","b"*64),("primary_live",True),("binding_verified",False)):
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                verify_live_peer([rows[0],dict(rows[1],**{k:value}),rows[2]],driver,service)
+        with self.assertRaises(ValueError):
+            verify_live_peer(rows[::2],driver,service)
+
+
 if __name__ == "__main__":
     unittest.main()

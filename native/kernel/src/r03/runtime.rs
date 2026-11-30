@@ -190,10 +190,10 @@ impl Runtime {
             b"disk-rollback" => 13,
             _ => fail("R03_CASE_UNKNOWN"),
         };
-        if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service") && !matches!(case, 1 | 7) {
+        if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service") && !(matches!(case, 1 | 7) || (dual_service() && case == 6)) {
             fail("R04_DUAL_DISCOVERY_CASE");
         }
-        if dual_execute() && case != 1 { fail("R04_SECONDARY_EXEC_CASE"); }
+        if dual_execute() && case != 1 && !(dual_service() && matches!(case, 6 | 7)) { fail("R04_SECONDARY_EXEC_CASE"); }
         let tpm = if case >= 9 {
             Some(super::tpm::Tpm::new(&mut memory, case == 9))
         } else {
@@ -1129,6 +1129,9 @@ impl Runtime {
                     23 => self.installer_ready as i64,
                     24 if dual_execute() && i == 8 => dual_exchange() as i64,
                     25 => (dual_service() && matches!(i, 2 | 8 | 9)) as i64,
+                    26 => if dual_service() && i == 0 && matches!(self.case, 6 | 7) {
+                        if self.secondary_service_ready { 2 } else { 1 }
+                    } else { 0 },
                     16 => self.app_reports as i64,
                     17 => {
                         let mut ticket = [0; 192];
@@ -1179,6 +1182,11 @@ impl Runtime {
             p::REPORT => {
                 emit("r03_user_report",format_args!(",\"slot\":{},\"pid\":{},\"code\":{},\"a\":{},\"b\":{},\"cs\":27,\"root\":{},\"tick\":{}",i,self.tasks[i].pid,a,b,c,self.tasks[i].space.root,self.scheduler.ticks));
                 self.tasks[i].reports += 1;
+                #[cfg(phikernel_secondary_stage)]
+                if dual_service() && matches!(self.case, 6 | 7) && i == 0 && a == 0x3f0 {
+                    if b != 1 || c != self.case - 5 { fail("R04_PRIMARY_FAULT_IDENTITY"); }
+                    self.check_live_peer(0);
+                }
                 if i == self.driver_slot() && ((a == 0x302 && !network()) || (a == 0x402 && network())) {
                     let pid = self.tasks[i].pid;
                     self.driver_mut().mark_ready(pid, b)
@@ -1860,12 +1868,49 @@ impl Runtime {
             self.current = None;
         }
     }
+    #[cfg(phikernel_secondary_stage)]
+    fn check_live_peer(&self, stage: u64) {
+        if !dual_service() || !matches!(self.case, 6 | 7) { return; }
+        let nic = self.secondary.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_MISSING"));
+        let route = self.secondary_irq.unwrap_or_else(|| fail("R04_SECONDARY_IRQ"));
+        let frames = self.secondary_frames.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_TABLE_MISSING"));
+        let primary_live = stage != 1;
+        if stage > 2 || !self.secondary_service_ready || self.secondary_tx_done
+            || !nic.live || nic.generation != 1 || nic.dma != *frames
+            || self.active_driver_slot(route) != 8 || route.requester != 48
+            || !self.drivers.get(48).is_ok_and(|l| l.ready())
+            || self.tasks[8].device_cap == 0 || self.tasks[9].device_cap != 0
+            || self.tasks[9].pid != 109 || !matches!(self.scheduler.states[9], State::Running | State::Runnable | State::Blocked)
+            || self.tasks[8].space.root == self.tasks[9].space.root
+            || self.memory.owned(108) == 0 || self.memory.owned(109) == 0
+            || self.memory.owned(901) != p::DMA_PAGES
+            || !self.iommu.binding_matches(signed::DriverProfile::SecondaryNetwork, 1, frames)
+            || self.device.live != primary_live || self.primary_irq.is_some() != primary_live
+            || self.device.generation != if stage == 2 { 2 } else { 1 }
+            || (if primary_live {
+                self.memory.owned(900) != p::DMA_PAGES
+                    || frames.iter().any(|page| self.device.dma.contains(page))
+                    || !self.iommu.binding_matches(super::device::selected_profile(), self.device.generation, &self.device.dma)
+            } else { self.memory.owned(900) != 0 || self.memory.owned(100) != 0 })
+        { fail("R04_LIVE_PEER_DISTURBED"); }
+        let mut identity = [0u8; p::DMA_PAGES * 8];
+        for (i, frame) in frames.iter().enumerate() {
+            identity[i*8..i*8+8].copy_from_slice(&frame.to_le_bytes());
+        }
+        emit("r04_live_peer", format_args!(
+            ",\"stage\":{},\"primary_generation\":{},\"primary_live\":{},\"nic_pid\":108,\"nic_root\":{},\"nic_generation\":1,\"service_pid\":109,\"service_root\":{},\"nic_pages\":{},\"service_pages\":{},\"dma_pages\":32,\"dma_sha256\":\"{}\",\"irq_count\":{},\"binding_verified\":true",
+            stage, self.device.generation, primary_live, self.tasks[8].space.root,
+            self.tasks[9].space.root, self.memory.owned(108), self.memory.owned(109),
+            Hex(hash(&identity)), self.secondary_irq_count));
+    }
     fn restart(&mut self) {
         if !self.driver().can_restart() || !matches!(self.case, 6 | 7)
             || self.restart_fence.is_some() || self.device.live || self.primary_irq.is_some()
         {
             fail("R03_RESTART_NOT_AUTHORIZED");
         }
+        #[cfg(phikernel_secondary_stage)]
+        self.check_live_peer(1);
         self.restart_fence = Some(irq_routes::RestartFence::new(self.scheduler.ticks));
     }
     fn try_restart(&mut self) {
@@ -1900,6 +1945,8 @@ impl Runtime {
         self.admit(slot);
         #[cfg(phikernel_secondary_stage)]
         self.check_secondary_tables(1);
+        #[cfg(phikernel_secondary_stage)]
+        self.check_live_peer(2);
         emit("r03_driver_restart",format_args!(",\"generation\":{},\"fresh_pid\":{},\"preauthorized_budget\":1,\"old_grants_restored\":false",self.device.generation,self.tasks[slot].pid));
     }
     fn complete(&mut self) -> ! {

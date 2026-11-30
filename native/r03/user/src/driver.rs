@@ -214,7 +214,17 @@ pub extern "C" fn _start(_role: u64) -> ! {
     loop {
         let envelope = u::receive();
         let m = envelope.message;
-        if driver.operations >= 16 && driver.info.inject != 0 {
+        let dual_fault = driver.info.inject != 0 && u::info(26) != 0;
+        if driver.operations >= (if dual_fault { 1 } else { 16 }) && driver.info.inject != 0 {
+            // In the combined recovery case the independently scheduled NIC
+            // and its service must already be initialized before injection.
+            if dual_fault {
+                for _ in 0..10000 {
+                    if u::info(26) == 2 { break; }
+                    u::call(p::YIELD, 0, 0, 0);
+                }
+                u::expect(u::info(26) == 2, 0x3f1);
+            }
             u::report(0x3f0, driver.info.generation, driver.info.inject);
             if driver.info.inject == 1 {
                 unsafe {

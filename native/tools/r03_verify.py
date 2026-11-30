@@ -42,6 +42,7 @@ FIELDS = {
     "r04_secondary_stage_release": "owner:i root:i pages_reclaimed:i owner_pages:i scheduled:b",
     "r04_secondary_enabled": "bdf:i owner:i generation:i vector:i dma_pages:i primary_generation:i mmio_mapped:b bus_master_enabled:b",
     "r04_secondary_irq": "vector:i generation:i owner:i tick:i",
+    "r04_live_peer": "stage:i primary_generation:i primary_live:b nic_pid:i nic_root:i nic_generation:i service_pid:i service_root:i nic_pages:i service_pages:i dma_pages:i dma_sha256:s irq_count:i binding_verified:b",
     "r04_irte_publish": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
     "r04_irte_retire": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
     "r04_secondary_tables": "stage:i primary_generation:i secondary_generation:i owner:i pages:i domain:i irte:i vector:i disjoint:b context_present:b irte_present:b nic_reset:b bus_master_disabled:b scheduled:b",
@@ -117,6 +118,27 @@ def verify_dual_service_routes(ipc: list[dict], denied: list[dict], result: dict
             "network workload not inside filesystem transaction")
 
 
+def verify_live_peer(checks: list[dict], driver: dict, service: dict) -> None:
+    require([e["stage"] for e in checks] == [0,1,2], "missing live peer checkpoints")
+    initial = checks[0]
+    stable = ("nic_pid","nic_root","nic_generation","service_pid","service_root",
+              "nic_pages","service_pages","dma_pages","dma_sha256")
+    require(initial["nic_pid"] == driver["pid"] == 108
+            and initial["service_pid"] == service["pid"] == 109
+            and initial["nic_root"] == driver["root"] and initial["service_root"] == service["root"]
+            and initial["nic_root"] != initial["service_root"]
+            and initial["nic_generation"] == 1 and initial["dma_pages"] == 32
+            and initial["nic_pages"] > 0 and initial["service_pages"] > 0
+            and len(initial["dma_sha256"]) == 64
+            and all(c in "0123456789abcdef" for c in initial["dma_sha256"])
+            and all(e["binding_verified"] is True and all(e[k] == initial[k] for k in stable)
+                    for e in checks)
+            and [(e["primary_generation"],e["primary_live"]) for e in checks] ==
+                [(1,True),(1,False),(2,True)]
+            and 0 <= initial["irq_count"] <= checks[1]["irq_count"] <= checks[2]["irq_count"],
+            "live peer identity or hardware ownership changed")
+
+
 def verify_secondary_stage(stage: dict, release: dict, expected: dict | None, *, active: bool = False) -> None:
     require(
         expected is not None
@@ -181,7 +203,7 @@ def verify(
     if network_profile:
         modes = ("r03-network",)
     if dual_discovery:
-        require(not network_profile and boot_profile is None and case in ("format", "dma-fault") and require_qi,
+        require(not network_profile and boot_profile is None and (case in ("format", "dma-fault") or (manifest["mode"] == "r03-dual-service" and case == "driver-fault")) and require_qi,
                 "invalid dual discovery profile")
         modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service")
     require(
@@ -297,7 +319,8 @@ def verify(
     exchange = manifest["mode"] == "r03-dual-exchange"
     service = manifest["mode"] == "r03-dual-service"
     active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service")
-    require(not active_nic or case == "format", "wrong secondary execution case")
+    live_fault = service and case in ("driver-fault", "dma-fault")
+    require(not active_nic or case == "format" or live_fault, "wrong secondary execution case")
     secondary = by_name.get("r04_secondary_denied", [])
     if dual_discovery:
         require(len(secondary) == 2 and [e["stage"] for e in secondary] == [0, 1],
@@ -375,7 +398,7 @@ def verify(
             require((e["bdf"], e["generation"], e["vector"], e["index"]) == (48, 1, 66, 1)
                     and e["queue_drained"] is True, "wrong secondary interrupt entry")
         require((released["owner"], released["pages_reclaimed"], released["primary_generation"]) ==
-                (901, 32, 2 if case == "dma-fault" else 1)
+                (901, 32, 2 if case in ("driver-fault", "dma-fault") else 1)
                 and released["primary_preserved"] is True and released["secondary_absent"] is True,
                 "secondary table reclamation failed")
         grants_for_tables = by_name["r03_device_grant"]
@@ -386,7 +409,7 @@ def verify(
                 < revokes_for_tables[-1]["seq"]
                 and (active_nic or revokes_for_tables[-1]["seq"] < one("r04_secondary_stage_release")["seq"]),
                 "wrong dual table lifecycle order")
-        if case == "dma-fault":
+        if case == "dma-fault" and not active_nic:
             require(revokes_for_tables[0]["seq"] < grants_for_tables[1]["seq"] <
                     table_checks[1]["seq"] < one("r03_driver_restart")["seq"] < table_checks[-1]["seq"],
                     "secondary tables not preserved across primary restart")
@@ -459,6 +482,29 @@ def verify(
                 "network service result or reclamation absent")
         verify_dual_service_routes(by_name.get("r03_ipc", []),
                                    by_name.get("r03_syscall_denied", []), result)
+    peer_checks = by_name.get("r04_live_peer", [])
+    if live_fault:
+        driver_admit = [e for e in by_name["r03_process_admit"] if e["slot"] == 8]
+        service_admit = [e for e in by_name["r03_process_admit"] if e["slot"] == 9]
+        require(len(driver_admit) == len(service_admit) == 1, "peer was re-admitted")
+        peer_result = [e for e in by_name["r03_user_report"] if e["slot"] == 2 and e["code"] == 0x4e3]
+        inject = [e for e in by_name["r03_user_report"] if e["slot"] == 0 and e["code"] == 0x3f0]
+        require(len(peer_result) == len(inject) == 1 and inject[0]["a"] == 1
+                and inject[0]["b"] == (1 if case == "driver-fault" else 2),
+                "missing primary fault injection or peer workload")
+        verify_live_peer(peer_checks, driver_admit[0], service_admit[0])
+        before, revoked_peer, restored = peer_checks
+        restart = one("r03_driver_restart")
+        require(inject[0]["seq"] < before["seq"] < revokes_for_tables[0]["seq"]
+                < revoked_peer["seq"] < grants_for_tables[1]["seq"] < restored["seq"]
+                < restart["seq"] < peer_result[0]["seq"] < retired["seq"]
+                and any(restored["seq"] < e["seq"] < peer_result[0]["seq"] for e in irqs)
+                and any(restored["seq"] < e["seq"] < peer_result[0]["seq"] for e in completions),
+                "no live network progress after independent primary recovery")
+        # The existing exact wire/transaction and fault-recovery checks still
+        # apply. This does not require traffic inside the short IRQ quarantine.
+    else:
+        require(not peer_checks, "unexpected live peer fault checkpoints")
     services = one("r03_services_start")
     require(
         services["case"] == case_numbers[case]
