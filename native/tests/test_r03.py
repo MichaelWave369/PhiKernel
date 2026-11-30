@@ -146,5 +146,18 @@ class SecondaryExchangeTests(unittest.TestCase):
             verify_exchange(raw, inbound, "87654321"+"0"*24, reports)
 
 
+class DualServiceWireTests(unittest.TestCase):
+    def test_incomplete_dual_service_capture_cannot_qualify(self):
+        from secondary_wire import verify_service_wire, _packet
+        from network_peer import STARTUP_MLD
+        nonce = "12345678" + "0"*24
+        with self.assertRaises(ValueError):
+            verify_service_wire(b"", b"", {}, nonce)
+        with self.assertRaises(ValueError):
+            verify_service_wire(_packet(STARTUP_MLD), b"", {}, nonce)
+        with self.assertRaises(ValueError):
+            verify_service_wire(b"\x00", b"", {}, nonce)
+
+
 if __name__ == "__main__":
     unittest.main()

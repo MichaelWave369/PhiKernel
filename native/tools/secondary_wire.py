@@ -143,7 +143,13 @@ def verify_service_wire(raw: bytes, inbound: bytes, peer: dict, nonce: str) -> N
         raise ValueError("invalid dual-service peer scope")
     outgoing = [e for e in peer["events"] if e["direction"] == "QEMU_GUEST_TO_TEST_PEER"]
     incoming = [e for e in peer["events"] if e["direction"] == "TEST_PEER_TO_GUEST"]
-    if [e["kind"] for e in outgoing] != [k for k,_ in parsed] or len(incoming) != 14 or len(host) != 14:
+    expected_inputs = ["BAD_ARP_TARGET","ARP_REPLY","ARP_REQUEST","UNKNOWN_ETHERTYPE",
+                       "BAD_UDP_CHECKSUM","WRONG_UDP_PORT","EMPTY_DATAGRAM_UNSUPPORTED",
+                       "RESERVED_IPV4_FLAG","BAD_IPV4_CHECKSUM","OVERSIZED_FOR_PROFILE",
+                       "UDP_ECHO","BAD_ICMP_CHECKSUM","WRONG_ICMP_SEQUENCE","ICMP_ECHO_REPLY"]
+    if ([e["kind"] for e in outgoing] != [k for k,_ in parsed]
+        or [e["kind"] for e in incoming] != expected_inputs or len(host) != 14
+        or len(outgoing)+len(incoming) != len(peer["events"])):
         raise ValueError("missing dual-service input/output evidence")
     for rows, frames in ((outgoing,guest),(incoming,host)):
         if len(rows) != len(frames) or any(e["bytes"] != len(frame) or e["sha256"] != hashlib.sha256(frame).hexdigest() for e,frame in zip(rows,frames)):

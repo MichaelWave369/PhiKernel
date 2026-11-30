@@ -435,6 +435,18 @@ def verify(
                 and {40,41,42} <= {e["operation"] for e in ipc if (e["sender"],e["receiver"]) == (109,108)}
                 and any(e["slot"] == 2 and e["number"] == 3 and e["result"] == -13 for e in by_name.get("r03_syscall_denied", [])),
                 "dual service route evidence missing")
+        storage_ipc = [e for e in ipc if (e["sender"],e["receiver"]) == (102,101)]
+        begins = [e for e in storage_ipc if e["operation"] == 16]
+        commits = [e for e in storage_ipc if e["operation"] == 17]
+        net_ipc = [e for e in ipc if (e["sender"],e["receiver"]) in ((102,109),(109,108))]
+        # Service startup may query device info before the transaction begins.
+        workload = [e for e in net_ipc if e["operation"] != 42]
+        require(bool(begins) and bool(commits) and bool(workload)
+                and begins[0]["seq"] < min(e["seq"] for e in workload)
+                and max(e["seq"] for e in workload) < result["seq"] < commits[0]["seq"]
+                and any(e["slot"] == 9 and e["number"] == 3 and e["result"] == -13
+                        for e in by_name.get("r03_syscall_denied", [])),
+                "network workload not inside filesystem transaction or isolation probe absent")
     services = one("r03_services_start")
     require(
         services["case"] == case_numbers[case]
