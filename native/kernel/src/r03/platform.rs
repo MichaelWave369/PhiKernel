@@ -85,6 +85,10 @@ pub fn dmar() -> u64 {
         if data.len() < 48 {
             fail("R03_DMAR_LENGTH");
         }
+        let dual = if crate::MODE == "r03-dual-discovery" {
+            Some(phikernel_native_r03::dmar_policy::dual_unit(data)
+                .unwrap_or_else(|| fail("R04_DMAR_DUAL_SCOPE_REQUIRED")))
+        } else { None };
         let mut at = 48;
         for _ in 0..32 {
             if at == data.len() {
@@ -143,6 +147,14 @@ pub fn dmar() -> u64 {
                     fail("R03_DMAR_BASE");
                 }
                 emit("r03_acpi_dmar",format_args!(",\"table\":{},\"register_base\":{},\"segment\":0,\"include_all\":{},\"device_scoped\":{},\"bdf\":40,\"checksum_valid\":true",address,base,include_all,scoped));
+                if let Some(unit) = dual {
+                    if unit.base != base || unit.include_all != include_all || unit.primary != scoped {
+                        fail("R04_DMAR_DUAL_SCOPE_MISMATCH");
+                    }
+                    emit("r04_dmar_dual", format_args!(
+                        ",\"register_base\":{},\"segment\":0,\"include_all\":{},\"primary_scoped\":{},\"secondary_scoped\":{}",
+                        base, unit.include_all, unit.primary, unit.secondary));
+                }
                 return base;
             }
             at += length;

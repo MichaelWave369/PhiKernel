@@ -118,7 +118,7 @@ def build(out: Path, mode: str, reproducible: bool, require_clean: bool = False)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=NATIVE / "out/normal")
-    parser.add_argument("--mode", choices=["normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery", "r03-network"], default="normal")
+    parser.add_argument("--mode", choices=["normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery", "r03-network", "r03-dual-discovery"], default="normal")
     parser.add_argument("--check-reproducible", action="store_true")
     parser.add_argument("--require-clean", action="store_true")
     args = parser.parse_args()

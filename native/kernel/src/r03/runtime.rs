@@ -7,7 +7,7 @@ use crate::{emit, fail, io, r02::arch};
 use core::fmt;
 use phikernel_native::mechanisms::{Scheduler, State};
 use phikernel_native_r03::{driver_lifecycle, fs::hash, image_manifest as signed, irq_routes, protocol as p};
-const COUNT: usize = 8;
+const COUNT: usize = if matches!(crate::MODE.as_bytes(), b"r03-dual-discovery") { 10 } else { 8 };
 static mut UPDATE_IMAGE: [u8; 65536] = [0; 65536];
 const DRIVER: &[u8] = include_bytes!(env!("PHI3_DRIVER"));
 const INSTALLER: &[u8] = include_bytes!(env!("PHI3_INSTALLER"));
@@ -101,6 +101,7 @@ impl Reply {
 pub struct Runtime {
     pub memory: Memory,
     device: Device,
+    secondary: Option<Device>,
     iommu: Iommu,
     tasks: [Task; COUNT],
     scheduler: Scheduler<COUNT>,
@@ -133,7 +134,7 @@ pub struct Runtime {
     installer_done: bool,
 }
 impl Runtime {
-    pub fn new(mut memory: Memory, device: Device, iommu: Iommu) -> Self {
+    pub fn new(mut memory: Memory, device: Device, secondary: Option<Device>, iommu: Iommu) -> Self {
         let nonce = io::boot_nonce().unwrap_or_else(|| fail("R03_NONCE"));
         let seed = nonce[..8]
             .iter()
@@ -167,6 +168,9 @@ impl Runtime {
             b"disk-rollback" => 13,
             _ => fail("R03_CASE_UNKNOWN"),
         };
+        if crate::MODE == "r03-dual-discovery" && !matches!(case, 1 | 7) {
+            fail("R04_DUAL_DISCOVERY_CASE");
+        }
         let tpm = if case >= 9 {
             Some(super::tpm::Tpm::new(&mut memory, case == 9))
         } else {
@@ -195,6 +199,7 @@ impl Runtime {
         Self {
             memory,
             device,
+            secondary,
             iommu,
             tasks: [Task::EMPTY; COUNT],
             scheduler: Scheduler::new(),
@@ -261,6 +266,7 @@ impl Runtime {
         }
     }
     fn admit(&mut self, role: usize) {
+        if role >= 8 { fail("R04_RESERVED_SLOT_DENIED"); }
         let (image, raw) = Self::image(role);
         let manifest = signed::authenticate(raw, image, &signed::DEVELOPMENT_ROOT)
             .unwrap_or_else(|_| fail("R03_BOOT_IMAGE_SIGNATURE"));
@@ -354,7 +360,21 @@ impl Runtime {
             .unwrap_or_else(|_| fail("R03_ADMISSION_STATE"));
         emit("r03_process_admit",format_args!(",\"slot\":{},\"pid\":{},\"uid\":{},\"root\":{},\"entry\":{},\"rights\":{},\"image_sha256\":\"{}\",\"signature_verified\":true",role,pid,uid,space.root,space.entry,rights,Hex(hash(image))));
     }
+    fn verify_secondary_denial(&self, stage: u64) {
+        if crate::MODE != "r03-dual-discovery" { return; }
+        let nic = self.secondary.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_MISSING"));
+        if COUNT != 10 || !nic.dormant_secondary() || !self.iommu.secondary_absent()
+            || self.memory.owned(901) != 0 || self.drivers.get(48).is_ok()
+            || (8..COUNT).any(|i| self.scheduler.states[i] != State::Empty
+                || self.tasks[i].pid != 0 || self.tasks[i].device_cap != 0)
+        {
+            fail("R04_SECONDARY_AUTHORITY_LEAK");
+        }
+        emit("r04_secondary_denied", format_args!(
+            ",\"stage\":{},\"bdf\":48,\"vendor\":6900,\"device_id\":4161,\"slots\":{},\"reset\":true,\"bus_master_disabled\":true,\"msix_disabled\":true,\"context_absent\":true,\"irte_absent\":true,\"dma_pages\":0,\"driver_admitted\":false", stage, COUNT));
+    }
     pub fn initialize(&mut self) {
+        self.verify_secondary_denial(0);
         for i in [0, 1, 2, 3, 4, 6] {
             self.admit(i);
         }
@@ -1541,11 +1561,12 @@ impl Runtime {
         {
             fail("R03_RESOURCE_LEAK");
         }
+        self.verify_secondary_denial(1);
         let cpu_total = self.retired_cpu + self.scheduler.cpu.iter().sum::<u64>();
         if cpu_total + self.scheduler.idle_ticks != self.scheduler.ticks {
             fail("R03_CPU_ACCOUNTING");
         }
-        emit("r03_accounting",format_args!(",\"cpu_ticks\":{},\"idle_ticks\":{},\"total_ticks\":{},\"max_ready_wait\":{},\"starvation_bound\":8",cpu_total,self.scheduler.idle_ticks,self.scheduler.ticks,self.scheduler.max_ready_wait));
+        emit("r03_accounting",format_args!(",\"cpu_ticks\":{},\"idle_ticks\":{},\"total_ticks\":{},\"max_ready_wait\":{},\"starvation_bound\":{}",cpu_total,self.scheduler.idle_ticks,self.scheduler.ticks,self.scheduler.max_ready_wait,COUNT));
         emit("r03_complete",format_args!(",\"case\":{},\"ticks\":{},\"device_irqs\":{},\"driver_restarts\":{},\"driver_faults\":{},\"baseline_frames\":{},\"final_frames\":{},\"kernel_canary_preserved\":true,\"hardware_qualified\":false,\"release_qualified\":false",self.case,self.scheduler.ticks,self.irq_total,self.driver().restarts(),self.driver().faults(),self.baseline,self.memory.allocated()));
         io::exit(0x10)
     }
