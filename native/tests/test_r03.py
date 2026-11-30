@@ -146,5 +146,46 @@ class SecondaryExchangeTests(unittest.TestCase):
             verify_exchange(raw, inbound, "87654321"+"0"*24, reports)
 
 
+class DualServiceWireTests(unittest.TestCase):
+    def test_incomplete_dual_service_capture_cannot_qualify(self):
+        from secondary_wire import verify_service_wire, _packet
+        from network_peer import STARTUP_MLD
+        nonce = "12345678" + "0"*24
+        with self.assertRaises(ValueError):
+            verify_service_wire(b"", b"", {}, nonce)
+        with self.assertRaises(ValueError):
+            verify_service_wire(_packet(STARTUP_MLD), b"", {}, nonce)
+        with self.assertRaises(ValueError):
+            verify_service_wire(b"\x00", b"", {}, nonce)
+
+
+class DualServiceRouteTests(unittest.TestCase):
+    def test_actual_lookup_denials_and_transaction_order_are_required(self):
+        from r03_verify import verify_dual_service_routes
+        def event(sender, receiver, operation, seq):
+            return dict(sender=sender, receiver=receiver, operation=operation, seq=seq)
+        ipc = [event(109,108,42,1), event(102,101,16,2),
+               event(102,109,48,3), event(102,109,49,4),
+               event(109,108,40,5), event(109,108,41,6),
+               event(102,109,50,7), event(102,109,52,8),
+               event(102,101,17,10)]
+        denied = [dict(slot=2, number=4, result=-13),
+                  dict(slot=9, number=4, result=-13),
+                  dict(slot=9, number=4, result=-13),
+                  dict(slot=9, number=6, result=-9)]
+        result = dict(seq=9)
+        verify_dual_service_routes(ipc, denied, result)
+        for i in range(len(denied)):
+            with self.subTest(missing=i), self.assertRaises(ValueError):
+                verify_dual_service_routes(ipc, denied[:i]+denied[i+1:], result)
+        with self.assertRaises(ValueError):
+            verify_dual_service_routes(ipc, [dict(e,number=3) if e["number"] == 4 else e
+                                             for e in denied], result)
+        with self.assertRaises(ValueError):
+            verify_dual_service_routes(ipc+[event(102,108,40,6)], denied, result)
+        with self.assertRaises(ValueError):
+            verify_dual_service_routes(ipc[:-1]+[event(102,101,17,7)], denied, result)
+
+
 if __name__ == "__main__":
     unittest.main()

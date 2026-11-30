@@ -7,13 +7,17 @@ use crate::{emit, fail, io, r02::arch};
 use core::fmt;
 use phikernel_native::mechanisms::{Scheduler, State};
 use phikernel_native_r03::{driver_lifecycle, fs::hash, image_manifest as signed, irq_routes, protocol as p};
-const COUNT: usize = if matches!(crate::MODE.as_bytes(), b"r03-dual-discovery" | b"r03-dual-grant" | b"r03-dual-execute" | b"r03-dual-exchange") { 10 } else { 8 };
+const COUNT: usize = if matches!(crate::MODE.as_bytes(), b"r03-dual-discovery" | b"r03-dual-grant" | b"r03-dual-execute" | b"r03-dual-exchange" | b"r03-dual-service") { 10 } else { 8 };
 static mut UPDATE_IMAGE: [u8; 65536] = [0; 65536];
 const DRIVER: &[u8] = include_bytes!(env!("PHI3_DRIVER"));
 #[cfg(phikernel_secondary_stage)]
 const SECONDARY_DRIVER: &[u8] = include_bytes!(env!("PHI3_SECONDARYDRIVER"));
 #[cfg(phikernel_secondary_stage)]
 const SECONDARY_MANIFEST: &[u8] = include_bytes!(env!("PHI3_SECONDARYDRIVER_MANIFEST"));
+#[cfg(phikernel_dual_service)]
+const SECONDARY_SERVICE: &[u8] = include_bytes!(env!("PHI3_SECONDARYSERVICE"));
+#[cfg(phikernel_dual_service)]
+const SECONDARY_SERVICE_MANIFEST: &[u8] = include_bytes!(env!("PHI3_SECONDARYSERVICE_MANIFEST"));
 const INSTALLER: &[u8] = include_bytes!(env!("PHI3_INSTALLER"));
 const INSTALLER_MANIFEST: &[u8] = include_bytes!(env!("PHI3_INSTALLER_MANIFEST"));
 const STORAGE: &[u8] = include_bytes!(env!("PHI3_STORAGE"));
@@ -21,8 +25,9 @@ const CLIENT: &[u8] = include_bytes!(env!("PHI3_CLIENT"));
 const PROBE: &[u8] = include_bytes!(env!("PHI3_PROBE"));
 const COMPUTE: &[u8] = include_bytes!(env!("PHI3_COMPUTE"));
 const HARDWARE_PROBE: &[u8] = include_bytes!(env!("PHI3_HARDWAREPROBE"));
-fn dual_execute() -> bool { matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange") }
+fn dual_execute() -> bool { matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service") }
 fn dual_exchange() -> bool { crate::MODE == "r03-dual-exchange" }
+fn dual_service() -> bool { crate::MODE == "r03-dual-service" }
 fn network() -> bool {
     crate::MODE == "r03-network"
 }
@@ -126,6 +131,8 @@ pub struct Runtime {
     secondary_tx_done: bool,
     secondary_rx_challenge: Option<[u64; 2]>,
     secondary_exchange_done: bool,
+    secondary_service_ready: bool,
+    secondary_service_clean: bool,
     restart_fence: Option<irq_routes::RestartFence>,
     irq_total: u64,
     drivers: driver_lifecycle::Ledger,
@@ -183,7 +190,7 @@ impl Runtime {
             b"disk-rollback" => 13,
             _ => fail("R03_CASE_UNKNOWN"),
         };
-        if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange") && !matches!(case, 1 | 7) {
+        if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service") && !matches!(case, 1 | 7) {
             fail("R04_DUAL_DISCOVERY_CASE");
         }
         if dual_execute() && case != 1 { fail("R04_SECONDARY_EXEC_CASE"); }
@@ -234,6 +241,8 @@ impl Runtime {
             secondary_tx_done: false,
             secondary_rx_challenge: None,
             secondary_exchange_done: false,
+            secondary_service_ready: false,
+            secondary_service_clean: false,
             restart_fence: None,
             irq_total: 0,
             drivers,
@@ -287,17 +296,19 @@ impl Runtime {
             3 => (PROBE, MANIFESTS[3]),
             6 => (HARDWARE_PROBE, MANIFESTS[5]),
             7 => (INSTALLER, INSTALLER_MANIFEST),
+            #[cfg(phikernel_dual_service)]
+            9 => (SECONDARY_SERVICE, SECONDARY_SERVICE_MANIFEST),
             _ => (COMPUTE, MANIFESTS[4]),
         }
     }
     fn admit(&mut self, role: usize) {
-        if role >= 8 { fail("R04_RESERVED_SLOT_DENIED"); }
+        if role >= 8 && !(dual_service() && role == 9) { fail("R04_RESERVED_SLOT_DENIED"); }
         let (image, raw) = Self::image(role);
         let manifest = signed::authenticate(raw, image, &signed::DEVELOPMENT_ROOT)
             .unwrap_or_else(|_| fail("R03_BOOT_IMAGE_SIGNATURE"));
         let pid = 100 + role as u64 + if role == self.driver_slot() { self.driver().restarts() * 1000 } else { 0 };
         let uid = match role {
-            0 | 1 | 7 => 0,
+            0 | 1 | 7 | 9 => 0,
             2 => 1001,
             3 => 1002,
             6 => 1004,
@@ -314,7 +325,8 @@ impl Runtime {
             match role {
                 0 => 15,
                 1 => signed::BLOCK | signed::FS_READ | signed::FS_WRITE,
-                2 => signed::FS_READ | signed::FS_WRITE | signed::UPDATE,
+                2 => signed::FS_READ | signed::FS_WRITE | signed::UPDATE | if dual_service() { signed::NETWORK } else { 0 },
+                9 if dual_service() => signed::NETWORK | signed::RAW_NETWORK,
                 7 => signed::FS_READ | signed::FS_WRITE | signed::BOOT_INSTALL,
                 _ => signed::FS_READ,
             }
@@ -386,7 +398,7 @@ impl Runtime {
         emit("r03_process_admit",format_args!(",\"slot\":{},\"pid\":{},\"uid\":{},\"root\":{},\"entry\":{},\"rights\":{},\"image_sha256\":\"{}\",\"signature_verified\":true",role,pid,uid,space.root,space.entry,rights,Hex(hash(image))));
     }
     fn verify_secondary_denial(&self, stage: u64) {
-        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange") { return; }
+        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service") { return; }
         let nic = self.secondary.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_MISSING"));
         if COUNT != 10 || !nic.dormant_secondary() || !self.iommu.secondary_absent()
             || self.memory.owned(901) != 0 || self.secondary_irq.is_some()
@@ -394,8 +406,14 @@ impl Runtime {
                 !self.drivers.closed() || self.scheduler.states.get(8) != Some(&State::Terminated)
                     || !self.tasks.get(8).is_some_and(|t| t.device_cap == 0)
                     || self.memory.owned(108) != 0
-                    || self.scheduler.states.get(9) != Some(&State::Empty)
-                    || !self.tasks.get(9).is_some_and(|t| t.pid == 0)
+                    || (if dual_service() {
+                        self.scheduler.states.get(9) != Some(&State::Terminated)
+                            || !self.tasks.get(9).is_some_and(|t| t.pid == 109 && t.device_cap == 0)
+                            || self.memory.owned(109) != 0
+                    } else {
+                        self.scheduler.states.get(9) != Some(&State::Empty)
+                            || !self.tasks.get(9).is_some_and(|t| t.pid == 0)
+                    })
             } else {
                 self.drivers.get(48).is_ok()
                     || (8..COUNT).any(|i| self.scheduler.states[i] != State::Empty
@@ -414,7 +432,7 @@ impl Runtime {
         use signed::DriverProfile::*;
         let pid = 108;
         let profile = SecondaryNetwork;
-        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange") || self.secondary_stage.is_some()
+        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service") || self.secondary_stage.is_some()
             || self.tasks[8].pid != 0 || self.scheduler.states[8] != State::Empty
             || self.memory.owned(pid) != 0 || !self.device.live
             || !self.secondary.as_ref().is_some_and(Device::dormant_secondary)
@@ -598,7 +616,8 @@ impl Runtime {
         }
         #[cfg(phikernel_secondary_stage)]
         self.stage_secondary();
-        emit("r03_services_start",format_args!(",\"case\":{},\"processes\":{},\"kernel_handles_files\":false,\"kernel_drives_block_queue\":false,\"models_privileged\":false",self.case,6+self.installer as usize+dual_execute() as usize));
+        if dual_service() { self.admit(9); }
+        emit("r03_services_start",format_args!(",\"case\":{},\"processes\":{},\"kernel_handles_files\":false,\"kernel_drives_block_queue\":false,\"models_privileged\":false",self.case,6+self.installer as usize+dual_execute() as usize+dual_service() as usize));
     }
     fn returned(&self, i: usize) -> *const arch::Return {
         arch::return_to(
@@ -616,8 +635,11 @@ impl Runtime {
             && (!dual_execute() || (self.secondary_tx_done && (!dual_exchange() || self.secondary_exchange_done) && self.secondary_irq_count > 0
                 && self.scheduler.states.get(8) == Some(&State::Blocked)
                 && self.tasks.get(8).is_some_and(|t| matches!(t.wait, Wait::Receive(_)))))
+            && (!dual_service() || (self.secondary_service_clean
+                && self.scheduler.states.get(9) == Some(&State::Blocked)
+                && self.tasks.get(9).is_some_and(|t| matches!(t.wait, Wait::Receive(_)))))
             && (2..COUNT).all(|i| {
-                (dual_execute() && i == 8) || matches!(
+                (dual_execute() && i == 8) || (dual_service() && i == 9) || matches!(
                     self.scheduler.states[i],
                     State::Empty | State::Terminated | State::Faulted
                 )
@@ -1106,6 +1128,7 @@ impl Runtime {
                     22 => self.installer as i64,
                     23 => self.installer_ready as i64,
                     24 if dual_execute() && i == 8 => dual_exchange() as i64,
+                    25 => (dual_service() && matches!(i, 2 | 8 | 9)) as i64,
                     16 => self.app_reports as i64,
                     17 => {
                         let mut ticket = [0; 192];
@@ -1126,6 +1149,7 @@ impl Runtime {
                     3 => self.tasks[i].uid as i64,
                     4 => self.device.generation as i64,
                     5 => self.driver().ready() as i64,
+                    6 if dual_service() && i == 8 => 109,
                     6 => self.tasks[1].pid as i64,
                     7 => self.tasks[0].pid as i64,
                     8 => self.fs_ready as i64,
@@ -1181,6 +1205,22 @@ impl Runtime {
                         fail("R04_SECONDARY_ECHO_ORDER");
                     }
                     self.secondary_exchange_done = true;
+                }
+                if dual_service() && i == 9 && a == 0x420 {
+                    if self.secondary_service_ready || b != 1 || c != 0 { fail("R04_SERVICE_READY"); }
+                    self.secondary_service_ready = true;
+                }
+                if dual_service() && i == 2 && a == 0x4e3 {
+                    if !self.secondary_service_ready || self.secondary_tx_done || b != 48 || c != 48 {
+                        fail("R04_SERVICE_CLIENT_RESULT");
+                    }
+                    self.secondary_tx_done = true;
+                }
+                if dual_service() && i == 9 && a == 0x426 {
+                    if !self.secondary_tx_done || b != 102 || c < 384 || self.secondary_service_clean {
+                        fail("R04_SERVICE_CLEANUP");
+                    }
+                    self.secondary_service_clean = true;
                 }
                 if network() && a == 0x420 && i == 1 {
                     self.fs_ready = true;
@@ -1520,6 +1560,8 @@ impl Runtime {
         super::device::forbidden_address()
     }
     fn route_right(target: usize) -> u64 {
+        if dual_service() && target == 8 { return signed::RAW_NETWORK; }
+        if dual_service() && target == 9 { return signed::NETWORK; }
         match (network(), target) {
             (true, 0) => signed::RAW_NETWORK,
             (true, _) => signed::NETWORK,
@@ -1530,6 +1572,15 @@ impl Runtime {
     fn lookup(&self, i: usize, name: u64) -> i64 {
         if dual_execute() && i == 8 {
             return if name == 0 { self.tasks[i].device_cap as i64 } else { p::PERMISSION };
+        }
+        if dual_service() && (name == 8 || name == 9 || i == 9) {
+            if name == 8 && i == 9 && self.tasks[i].rights & signed::RAW_NETWORK != 0 {
+                return if self.drivers.get(48).is_ok_and(|l| l.ready()) { self.route(i, 8) as i64 } else { p::AGAIN };
+            }
+            if name == 9 && i == 2 && self.tasks[i].rights & signed::NETWORK != 0 {
+                return if self.secondary_service_ready { self.route(i, 9) as i64 } else { p::AGAIN };
+            }
+            return p::PERMISSION;
         }
         if name == 0 {
             if i == 0 {
@@ -1662,9 +1713,12 @@ impl Runtime {
             return 0;
         }
         let target = (token & 255) as usize;
-        if target > 1 || token != self.route(i, target) {
+        if target > 1 && !(dual_service() && matches!(target, 8 | 9)) {
             return p::BAD_HANDLE;
         }
+        if token != self.route(i, target) { return p::BAD_HANDLE; }
+        if dual_service() && ((target == 8 && i != 9) || (target == 9 && i != 2)
+            || (matches!(i, 8 | 9) && target != 8)) { return p::PERMISSION; }
         if self.tasks[i].rights & Self::route_right(target) == 0 {
             return p::PERMISSION;
         }
@@ -1795,6 +1849,13 @@ impl Runtime {
                 self.pending_exit[n] = pid;
             }
         }
+        if dual_service() && i == 2 {
+            let mut m = p::Message::EMPTY;
+            m.operation = p::PEER_EXIT;
+            m.argument[0] = pid;
+            self.deliver(9, p::Envelope { message: m, ..p::Envelope::EMPTY })
+                .unwrap_or_else(|_| fail("R04_SERVICE_EXIT_NOTICE"));
+        }
         if self.current == Some(i) {
             self.current = None;
         }
@@ -1850,6 +1911,7 @@ impl Runtime {
         self.retire_secondary_tables();
         #[cfg(phikernel_secondary_stage)]
         self.retire_secondary_execution();
+        if dual_service() { self.finish(9, false, "OPERATOR_VM_TEARDOWN"); }
         for i in [0, 1] {
             if matches!(
                 self.scheduler.states[i],

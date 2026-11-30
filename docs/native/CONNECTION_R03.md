@@ -452,3 +452,45 @@ A negative host test rejects missing/duplicated/truncated/altered frames
 and wrong challenge reports. No external network, IP service, secondary
 restart or active cross-device fault qualification. All 59 VM cases
 must pass at the exact candidate head. No local Rust/QEMU qualification.
+
+### Isolated concurrent IP service candidate (post-#65)
+
+Separate r03-dual-service format-only profile retains 59 prior VM cases.
+The actual network service is a separately authenticated UID-0 process in
+slot 9 / PID 109 with NETWORK and RAW_NETWORK rights only. Explicit IPC
+routes admit only PID-102 client to the network service and PID-109
+service to slot-8 NIC; existing storage routes remain intact. The same
+signed filesystem client receives NETWORK (not RAW_NETWORK) only in this
+profile. It opens a filesystem transaction, then exercises UDP and ICMP
+through the user-mode network service and real secondary NIC, before
+continuing the unchanged filesystem workload and committing durable data.
+The isolated existing peer validates boot-specific ARP/UDP/ICMP wire
+traffic and injects its malformed packets; independent checks require
+real completion, route evidence, denial and socket cleanup. Teardown
+reclaims service, driver and storage authority. No external network,
+general-purpose socket API, active dual-device fault recovery, physical
+hardware or release qualification. Exact-head CI must run all 60 VM
+cases; local Rust/QEMU not executed.
+
+### Dual IP service verifier repair (during #66)
+
+Both original push and PR native workflows completed the real combined
+guest with exit code 33 and r03_complete, baseline/final frames 23/23,
+33 primary IRQs, and valid disk generation 2. Both were rejected by the
+host verifier at "dual service route evidence missing": it mistakenly
+looked for SEND (3) instead of LOOKUP (4). The raw captures contain one
+client LOOKUP denial (-13), two service LOOKUP denials (-13), and one
+service DEVICE denial (-9). The exact allowed IPC routes and operation
+sets were present. The observed sequence (begin, first network request,
+client result, first commit) was 301/309/504/846 in PR run and
+249/257/460/802 in push run. Correct the verifier and require these
+three distinct denial categories, retaining transaction-order and route
+restrictions. Regression test rejects missing receipts, SEND substituted
+for LOOKUP, unauthorized direct NIC IPC, and premature commit.
+Prior captures are diagnostic evidence only, not qualification of the
+repaired head. All 60 VM cases remain mandatory.
+Raw artifacts:
+https://github.com/MichaelWave369/PhiKernel/actions/runs/46398360932/artifacts/15368278436
+and
+https://github.com/MichaelWave369/PhiKernel/actions/runs/46398348650/artifacts/15368827638
+.

@@ -123,3 +123,40 @@ class ExchangePeer(threading.Thread):
         finally:
             (self.out / "secondary-wire.bin").write_bytes(raw)
             (self.out / "secondary-inbound.bin").write_bytes(inbound)
+
+
+def verify_service_wire(raw: bytes, inbound: bytes, peer: dict, nonce: str) -> None:
+    import hashlib
+    from network_peer import decode_wire, classify_guest, echo_reply, udp
+    guest, host = decode_wire(raw), decode_wire(inbound)
+    parsed = [classify_guest(frame, first_frame=i == 0) for i,frame in enumerate(guest)]
+    if parsed and parsed[0][0] == "STARTUP_MLD_ARTIFACT":
+        native = parsed[1:]
+    else:
+        native = parsed
+    udp_challenge = b"PHI-NATIVE-UDP04" + nonce.encode()
+    icmp_challenge = b"PHI-NATIVE-ICMP4" + nonce.encode()
+    if native != [("ARP_REQUEST",b""),("UDP",udp_challenge),("ARP_REPLY",b""),
+                  ("ICMP_ECHO_REQUEST",icmp_challenge)]:
+        raise ValueError("incorrect dual-service wire exchange")
+    if peer.get("error") is not None or peer.get("external_network_used") is not False or peer.get("host_replies_are_native_execution") is not False:
+        raise ValueError("invalid dual-service peer scope")
+    outgoing = [e for e in peer["events"] if e["direction"] == "QEMU_GUEST_TO_TEST_PEER"]
+    incoming = [e for e in peer["events"] if e["direction"] == "TEST_PEER_TO_GUEST"]
+    expected_inputs = ["BAD_ARP_TARGET","ARP_REPLY","ARP_REQUEST","UNKNOWN_ETHERTYPE",
+                       "BAD_UDP_CHECKSUM","WRONG_UDP_PORT","EMPTY_DATAGRAM_UNSUPPORTED",
+                       "RESERVED_IPV4_FLAG","BAD_IPV4_CHECKSUM","OVERSIZED_FOR_PROFILE",
+                       "UDP_ECHO","BAD_ICMP_CHECKSUM","WRONG_ICMP_SEQUENCE","ICMP_ECHO_REPLY"]
+    if ([e["kind"] for e in outgoing] != [k for k,_ in parsed]
+        or [e["kind"] for e in incoming] != expected_inputs or len(host) != 14
+        or len(outgoing)+len(incoming) != len(peer["events"])):
+        raise ValueError("missing dual-service input/output evidence")
+    for rows, frames in ((outgoing,guest),(incoming,host)):
+        if len(rows) != len(frames) or any(e["bytes"] != len(frame) or e["sha256"] != hashlib.sha256(frame).hexdigest() for e,frame in zip(rows,frames)):
+            raise ValueError("dual-service wire identity mismatch")
+    if udp(udp_challenge) not in host or host[-3:] != [
+        echo_reply(icmp_challenge,2,bad_checksum=True),
+        echo_reply(icmp_challenge,2,wrong_sequence=True),
+        echo_reply(icmp_challenge,2)
+    ]:
+        raise ValueError("missing exact UDP and ICMP peer replies")

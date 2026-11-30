@@ -88,6 +88,35 @@ def require(condition: bool, reason: str) -> None:
         raise ValueError(reason)
 
 
+# Match native/r03/src/protocol.rs (not Linux syscall numbering).
+DUAL_LOOKUP_SYSCALL = 4
+DUAL_DEVICE_SYSCALL = 6
+
+def verify_dual_service_routes(ipc: list[dict], denied: list[dict], result: dict) -> None:
+    require(all((e["sender"],e["receiver"]) in ((102,109),(109,108))
+                for e in ipc if e["receiver"] in (108,109) or e["sender"] in (108,109))
+            and {48,49,50,52} <= {e["operation"] for e in ipc if (e["sender"],e["receiver"]) == (102,109)}
+            and {40,41,42} <= {e["operation"] for e in ipc if (e["sender"],e["receiver"]) == (109,108)},
+            "dual service route evidence missing")
+    require(sum(e["slot"] == 2 and e["number"] == DUAL_LOOKUP_SYSCALL and e["result"] == -13
+                for e in denied) == 1
+            and sum(e["slot"] == 9 and e["number"] == DUAL_LOOKUP_SYSCALL and e["result"] == -13
+                    for e in denied) == 2
+            and sum(e["slot"] == 9 and e["number"] == DUAL_DEVICE_SYSCALL and e["result"] == -9
+                    for e in denied) == 1,
+            "dual service lookup/device denial receipts missing")
+    storage_ipc = [e for e in ipc if (e["sender"],e["receiver"]) == (102,101)]
+    begins = [e for e in storage_ipc if e["operation"] == 16]
+    commits = [e for e in storage_ipc if e["operation"] == 17]
+    net_ipc = [e for e in ipc if (e["sender"],e["receiver"]) in ((102,109),(109,108))]
+    # Service startup may query device info before the transaction begins.
+    workload = [e for e in net_ipc if e["operation"] != 42]
+    require(bool(begins) and bool(commits) and bool(workload)
+            and begins[0]["seq"] < min(e["seq"] for e in workload)
+            and max(e["seq"] for e in workload) < result["seq"] < commits[0]["seq"],
+            "network workload not inside filesystem transaction")
+
+
 def verify_secondary_stage(stage: dict, release: dict, expected: dict | None, *, active: bool = False) -> None:
     require(
         expected is not None
@@ -154,7 +183,7 @@ def verify(
     if dual_discovery:
         require(not network_profile and boot_profile is None and case in ("format", "dma-fault") and require_qi,
                 "invalid dual discovery profile")
-        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange")
+        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service")
     require(
         case in case_numbers and manifest["mode"] in modes,
         "wrong reference case",
@@ -266,7 +295,8 @@ def verify(
         "wrong isolated device",
     )
     exchange = manifest["mode"] == "r03-dual-exchange"
-    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange")
+    service = manifest["mode"] == "r03-dual-service"
+    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service")
     require(not active_nic or case == "format", "wrong secondary execution case")
     secondary = by_name.get("r04_secondary_denied", [])
     if dual_discovery:
@@ -315,10 +345,10 @@ def verify(
         finishes = by_name.get("r03_process_finish", [])
         require(bool(admits) and bool(finishes)
                 and all((active_nic and e["slot"] == 8 and e["pid"] == stage["owner"] and e["root"] == stage["root"])
-                        or (e["slot"] < 8 and e["pid"] != stage["owner"] and e["root"] != stage["root"])
+                        or ((e["slot"] < 8 or (service and e["slot"] == 9)) and e["pid"] != stage["owner"] and e["root"] != stage["root"])
                         for e in admits if e["seq"] < release["seq"])
                 and all((active_nic and e["slot"] == 8 and e["pid"] == stage["owner"])
-                        or (e["slot"] < 8 and e["pid"] != stage["owner"]) for e in finishes)
+                        or ((e["slot"] < 8 or (service and e["slot"] == 9)) and e["pid"] != stage["owner"]) for e in finishes)
                 and all(e["root"] != stage["root"] for e in by_name.get("r03_image_activate", []))
                 and secondary[0]["seq"] < min(e["seq"] for e in by_name["r03_device_grant"])
                 < stage["seq"] < one("r03_services_start")["seq"]
@@ -373,8 +403,9 @@ def verify(
         tx = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x4e0]
         completions = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x403]
         ready = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x402]
-        require(len(admit) == len(finish) == len(tx) == len(ready) == 1
-                and len(completions) == (3 if exchange else 1) and bool(irqs),
+        require(len(admit) == len(finish) == len(ready) == 1 and bool(irqs)
+                and (not tx and len(completions) >= 4 if service else
+                     len(tx) == 1 and len(completions) == (3 if exchange else 1)),
                 "missing actual secondary execution/IRQ")
         require((enabled["bdf"], enabled["owner"], enabled["generation"], enabled["vector"],
                  enabled["dma_pages"], enabled["primary_generation"]) == (48,108,1,66,32,1)
@@ -383,8 +414,9 @@ def verify(
                 and admit[0]["root"] == stage["root"] and admit[0]["entry"] == stage["entry"]
                 and ready[0]["a"] == 1 and ready[0]["b"] == 2
                 and completions[0]["a"] == 1 and completions[0]["b"] == 0
-                and tx[0]["a"] == (int(nonce[:8],16) & 0x3fffffff) and tx[0]["b"] == 60
-                and admit[0]["seq"] < ready[0]["seq"] < completions[0]["seq"] < tx[0]["seq"] < retired["seq"]
+                and admit[0]["seq"] < ready[0]["seq"] < completions[0]["seq"] < retired["seq"]
+                and (service or (tx[0]["a"] == (int(nonce[:8],16) & 0x3fffffff) and tx[0]["b"] == 60
+                    and completions[0]["seq"] < tx[0]["seq"] < retired["seq"]))
                 and all(e["vector"] == 66 and e["generation"] == 1 and e["owner"] == 108
                         and admit[0]["seq"] < e["seq"] < retired["seq"] for e in irqs)
                 and released["seq"] < finish[0]["seq"] < one("r04_secondary_stage_release")["seq"]
@@ -407,11 +439,31 @@ def verify(
     else:
         require(not by_name.get("r04_secondary_enabled") and not by_name.get("r04_secondary_irq"),
                 "unexpected secondary execution")
+    if service:
+        reports_all = by_name.get("r03_user_report", [])
+        def report(slot, code):
+            matches = [e for e in reports_all if e["slot"] == slot and e["code"] == code]
+            require(len(matches) == 1, "missing exact dual service report")
+            return matches[0]
+        admitted = [e for e in by_name["r03_process_admit"] if e["slot"] == 9]
+        ended = [e for e in by_name["r03_process_finish"] if e["slot"] == 9]
+        sr, result, clean = report(9,0x420), report(2,0x4e3), report(9,0x426)
+        require(len(admitted) == len(ended) == 1 and admitted[0]["pid"] == 109
+                and admitted[0]["rights"] == 2112 and admitted[0]["uid"] == 0
+                and (result["a"],result["b"]) == (48,48)
+                and clean["a"] == 102 and clean["b"] >= 384
+                and admitted[0]["seq"] < sr["seq"] < result["seq"] < report(2,0x330)["seq"]
+                < clean["seq"] < ended[0]["seq"] and ended[0]["state"] == "TERMINATED"
+                and any(e["slot"] == 9 and e["code"] == 0x427 and e["a"] == 2 and e["b"] == 2 for e in reports_all)
+                and any(e["slot"] == 9 and e["code"] == 0x421 and e["a"] >= 7 and e["b"] == 2 for e in reports_all),
+                "network service result or reclamation absent")
+        verify_dual_service_routes(by_name.get("r03_ipc", []),
+                                   by_name.get("r03_syscall_denied", []), result)
     services = one("r03_services_start")
     require(
         services["case"] == case_numbers[case]
         and services["processes"]
-        == 6 + int(boot_profile in ("installer", "install-cut")) + int(active_nic)
+        == 6 + int(boot_profile in ("installer", "install-cut")) + int(active_nic) + int(service)
         and all(
             services[k] is False
             for k in (
@@ -447,6 +499,8 @@ def verify(
         roles[7] = "installer"
     if active_nic:
         roles[8] = "secondarydriver"
+    if service:
+        roles[9] = "secondaryservice"
     for event in events:
         name = event["event"]
         if name in ("r03_process_admit", "r03_image_activate"):
@@ -545,7 +599,7 @@ def verify(
         elif name == "r03_tick":
             ticks += 1
             require(
-                event["tick"] == ticks and 0 <= event["runnable_mask"] < (512 if active_nic else 256),
+                event["tick"] == ticks and 0 <= event["runnable_mask"] < (1024 if service else (512 if active_nic else 256)),
                 "tick sequence mismatch",
             )
             slot = event["slot"]

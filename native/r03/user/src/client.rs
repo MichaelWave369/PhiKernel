@@ -1,6 +1,6 @@
 #![no_std]
 #![no_main]
-use phikernel_native_r03::fs;
+use phikernel_native_r03::{fs, net};
 use phikernel_native_services::{self as u, p};
 mod updates;
 static mut REQUEST: u64 = 0;
@@ -39,6 +39,25 @@ fn payload() -> [u8; 304] {
     data[300..].copy_from_slice(b"tail");
     data
 }
+fn exercise_network() {
+    let cap = u::lookup(9).unwrap_or_else(|_| u::exit(2));
+    u::expect(u::lookup(8) == Err(p::PERMISSION), 5400);
+    let mut nonce = [0; 64];
+    u::expect(u::call(p::INFO, 14, nonce.as_mut_ptr() as u64, 64) == 32, 5401);
+    let mut payload = [0u8; 48];
+    payload[..16].copy_from_slice(b"PHI-NATIVE-UDP04");
+    payload[16..].copy_from_slice(&nonce[..32]);
+    let h = ok(cap, p::NET_OPEN, [net::PEER as u64, net::PEER_PORT as u64, 3, 1000], &[]).argument[0];
+    expect_error(cap, p::NET_FRAME_TX, [0;4], b"no raw authority", p::UNSUPPORTED);
+    ok(cap, p::NET_SEND, [h,0,0,0], &payload);
+    let recv = ok(cap, p::NET_RECV, [h,0,0,0], &[]);
+    u::expect(recv.length == 48 && recv.bytes[..48] == payload, 5402);
+    payload[..16].copy_from_slice(b"PHI-NATIVE-ICMP4");
+    let echo = ok(cap, p::NET_ECHO, [h,0,0,0], &payload);
+    u::expect(echo.length == 48 && echo.bytes[..48] == payload, 5403);
+    // Leave this socket to be cleaned on process exit along with the file handle.
+    u::report(0x4e3, 48, 48);
+}
 #[no_mangle]
 pub extern "C" fn _start(_role: u64) -> ! {
     let case = u::info(0);
@@ -73,6 +92,7 @@ pub extern "C" fn _start(_role: u64) -> ! {
     if case == 1 || case == 6 || case == 7 {
         let transaction = [1u8; 16];
         ok(cap, p::FS_BEGIN, [0; 4], &transaction);
+        if u::info(25) == 1 { exercise_network(); }
         ok(cap, p::FS_MKDIR, [0o700, 0, 0, 0], b"/notes");
         ok(cap, p::FS_CREATE, [0o600, 0, 0, 0], b"/notes/session.bin");
         let handle = open(cap, b"/notes/session.bin", 3, 100000);
