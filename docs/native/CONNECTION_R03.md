@@ -471,3 +471,26 @@ reclaims service, driver and storage authority. No external network,
 general-purpose socket API, active dual-device fault recovery, physical
 hardware or release qualification. Exact-head CI must run all 60 VM
 cases; local Rust/QEMU not executed.
+
+### Dual IP service verifier repair (during #66)
+
+Both original push and PR native workflows completed the real combined
+guest with exit code 33 and r03_complete, baseline/final frames 23/23,
+33 primary IRQs, and valid disk generation 2. Both were rejected by the
+host verifier at "dual service route evidence missing": it mistakenly
+looked for SEND (3) instead of LOOKUP (4). The raw captures contain one
+client LOOKUP denial (-13), two service LOOKUP denials (-13), and one
+service DEVICE denial (-9). The exact allowed IPC routes and operation
+sets were present. The observed sequence (begin, first network request,
+client result, first commit) was 301/309/504/846 in PR run and
+249/257/460/802 in push run. Correct the verifier and require these
+three distinct denial categories, retaining transaction-order and route
+restrictions. Regression test rejects missing receipts, SEND substituted
+for LOOKUP, unauthorized direct NIC IPC, and premature commit.
+Prior captures are diagnostic evidence only, not qualification of the
+repaired head. All 60 VM cases remain mandatory.
+Raw artifacts:
+https://github.com/MichaelWave369/PhiKernel/actions/runs/46398360932/artifacts/15368278436
+and
+https://github.com/MichaelWave369/PhiKernel/actions/runs/46398348650/artifacts/15368827638
+.

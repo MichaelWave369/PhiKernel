@@ -88,6 +88,35 @@ def require(condition: bool, reason: str) -> None:
         raise ValueError(reason)
 
 
+# Match native/r03/src/protocol.rs (not Linux syscall numbering).
+DUAL_LOOKUP_SYSCALL = 4
+DUAL_DEVICE_SYSCALL = 6
+
+def verify_dual_service_routes(ipc: list[dict], denied: list[dict], result: dict) -> None:
+    require(all((e["sender"],e["receiver"]) in ((102,109),(109,108))
+                for e in ipc if e["receiver"] in (108,109) or e["sender"] in (108,109))
+            and {48,49,50,52} <= {e["operation"] for e in ipc if (e["sender"],e["receiver"]) == (102,109)}
+            and {40,41,42} <= {e["operation"] for e in ipc if (e["sender"],e["receiver"]) == (109,108)},
+            "dual service route evidence missing")
+    require(sum(e["slot"] == 2 and e["number"] == DUAL_LOOKUP_SYSCALL and e["result"] == -13
+                for e in denied) == 1
+            and sum(e["slot"] == 9 and e["number"] == DUAL_LOOKUP_SYSCALL and e["result"] == -13
+                    for e in denied) == 2
+            and sum(e["slot"] == 9 and e["number"] == DUAL_DEVICE_SYSCALL and e["result"] == -9
+                    for e in denied) == 1,
+            "dual service lookup/device denial receipts missing")
+    storage_ipc = [e for e in ipc if (e["sender"],e["receiver"]) == (102,101)]
+    begins = [e for e in storage_ipc if e["operation"] == 16]
+    commits = [e for e in storage_ipc if e["operation"] == 17]
+    net_ipc = [e for e in ipc if (e["sender"],e["receiver"]) in ((102,109),(109,108))]
+    # Service startup may query device info before the transaction begins.
+    workload = [e for e in net_ipc if e["operation"] != 42]
+    require(bool(begins) and bool(commits) and bool(workload)
+            and begins[0]["seq"] < min(e["seq"] for e in workload)
+            and max(e["seq"] for e in workload) < result["seq"] < commits[0]["seq"],
+            "network workload not inside filesystem transaction")
+
+
 def verify_secondary_stage(stage: dict, release: dict, expected: dict | None, *, active: bool = False) -> None:
     require(
         expected is not None
@@ -428,25 +457,8 @@ def verify(
                 and any(e["slot"] == 9 and e["code"] == 0x427 and e["a"] == 2 and e["b"] == 2 for e in reports_all)
                 and any(e["slot"] == 9 and e["code"] == 0x421 and e["a"] >= 7 and e["b"] == 2 for e in reports_all),
                 "network service result or reclamation absent")
-        ipc = by_name.get("r03_ipc", [])
-        require(all((e["sender"],e["receiver"]) in ((102,109),(109,108))
-                    for e in ipc if e["receiver"] in (108,109) or e["sender"] in (108,109))
-                and {48,49,50,52} <= {e["operation"] for e in ipc if (e["sender"],e["receiver"]) == (102,109)}
-                and {40,41,42} <= {e["operation"] for e in ipc if (e["sender"],e["receiver"]) == (109,108)}
-                and any(e["slot"] == 2 and e["number"] == 3 and e["result"] == -13 for e in by_name.get("r03_syscall_denied", [])),
-                "dual service route evidence missing")
-        storage_ipc = [e for e in ipc if (e["sender"],e["receiver"]) == (102,101)]
-        begins = [e for e in storage_ipc if e["operation"] == 16]
-        commits = [e for e in storage_ipc if e["operation"] == 17]
-        net_ipc = [e for e in ipc if (e["sender"],e["receiver"]) in ((102,109),(109,108))]
-        # Service startup may query device info before the transaction begins.
-        workload = [e for e in net_ipc if e["operation"] != 42]
-        require(bool(begins) and bool(commits) and bool(workload)
-                and begins[0]["seq"] < min(e["seq"] for e in workload)
-                and max(e["seq"] for e in workload) < result["seq"] < commits[0]["seq"]
-                and any(e["slot"] == 9 and e["number"] == 3 and e["result"] == -13
-                        for e in by_name.get("r03_syscall_denied", [])),
-                "network workload not inside filesystem transaction or isolation probe absent")
+        verify_dual_service_routes(by_name.get("r03_ipc", []),
+                                   by_name.get("r03_syscall_denied", []), result)
     services = one("r03_services_start")
     require(
         services["case"] == case_numbers[case]
