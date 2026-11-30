@@ -144,6 +144,12 @@ jobs:
             --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+      - name: Execute secondary DMA fault retirement with continued storage
+        run: |
+          python native/tools/dual_discovery_suite.py --nic-dma-retire --out native/out/ci-dual-nic-dma-retire \
+            --qemu /usr/bin/qemu-system-x86_64 --qemu-data /usr/share/qemu \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
       - name: Preserve exact source, images, raw logs and disposable data snapshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -222,6 +228,16 @@ jobs:
             native/out/ci-dual-nic-retire/**/*.elf
             native/out/ci-dual-nic-retire/**/*.manifest
             native/out/ci-dual-nic-retire/**/*.frames
+            native/out/ci-dual-nic-dma-retire/**/*.json
+            native/out/ci-dual-nic-dma-retire/**/*.log
+            native/out/ci-dual-nic-dma-retire/**/qemu.stdout
+            native/out/ci-dual-nic-dma-retire/**/qemu.stderr
+            native/out/ci-dual-nic-dma-retire/**/BOOTX64.EFI
+            native/out/ci-dual-nic-dma-retire/**/phikernel.img
+            native/out/ci-dual-nic-dma-retire/*.img
+            native/out/ci-dual-nic-dma-retire/**/*.elf
+            native/out/ci-dual-nic-dma-retire/**/*.manifest
+            native/out/ci-dual-nic-dma-retire/**/*.frames
 
   authenticated-kernel-reference:
     runs-on: ubuntu-24.04

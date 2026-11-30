@@ -9,12 +9,13 @@ from pathlib import Path
 from build import build
 from r03_run import execute, new_disk, disposable
 
-def qualify(out: Path, tools: dict, *, grant: bool = False, active: bool = False, exchange: bool = False, service: bool = False, nic_retire: bool = False) -> dict:
+def qualify(out: Path, tools: dict, *, grant: bool = False, active: bool = False, exchange: bool = False, service: bool = False, nic_retire: bool = False, nic_dma_retire: bool = False) -> dict:
     out = disposable(out, True)
     out.mkdir(parents=True, exist_ok=False)
+    nic_retire = nic_retire or nic_dma_retire
     service = service or nic_retire
     active = active or exchange or service
-    mode = "r03-dual-nic-retire" if nic_retire else "r03-dual-service" if service else "r03-dual-exchange" if exchange else ("r03-dual-execute" if active else ("r03-dual-grant" if grant else "r03-dual-discovery"))
+    mode = "r03-dual-nic-dma-retire" if nic_dma_retire else "r03-dual-nic-retire" if nic_retire else "r03-dual-service" if service else "r03-dual-exchange" if exchange else ("r03-dual-execute" if active else ("r03-dual-grant" if grant else "r03-dual-discovery"))
     manifest = build(out / "dual", mode, True, True)
     records = []
     cases = ("format",) if nic_retire else ("format", "driver-fault", "dma-fault") if service else (("format",) if active else ("format", "dma-fault"))
@@ -24,7 +25,7 @@ def qualify(out: Path, tools: dict, *, grant: bool = False, active: bool = False
         records.append({k: receipt[k] for k in ("case", "status", "nonce", "serial_sha256", "disk_after_sha256")})
         print(json.dumps(records[-1]), flush=True)
     result = {
-        "schema": "phikernel.native.dual-nic-retire.v1" if nic_retire else "phikernel.native.dual-service.v1" if service else "phikernel.native.dual-exchange.v1" if exchange else ("phikernel.native.dual-execute.v1" if active else ("phikernel.native.dual-grant.v1" if grant else "phikernel.native.dual-discovery.v1")),
+        "schema": "phikernel.native.dual-nic-dma-retire.v1" if nic_dma_retire else "phikernel.native.dual-nic-retire.v1" if nic_retire else "phikernel.native.dual-service.v1" if service else "phikernel.native.dual-exchange.v1" if exchange else ("phikernel.native.dual-execute.v1" if active else ("phikernel.native.dual-grant.v1" if grant else "phikernel.native.dual-discovery.v1")),
         "status": "EMULATION_VERIFIED",
         "source_commit": manifest["commit"],
         "source_sha256": manifest["source_sha256"],
@@ -38,6 +39,7 @@ def qualify(out: Path, tools: dict, *, grant: bool = False, active: bool = False
         "dual_ip_service_qualified": service,
         "primary_fault_with_live_peer_qualified": service and not nic_retire,
         "secondary_terminal_fault_with_live_storage_qualified": nic_retire,
+        "secondary_terminal_dma_fault_qualified": nic_dma_retire,
         "secondary_fault_with_live_peer_qualified": False,
         "simultaneous_io_qualified": False,
         "hardware_qualified": False,
@@ -56,6 +58,7 @@ if __name__ == "__main__":
     group.add_argument("--exchange", action="store_true")
     group.add_argument("--service", action="store_true")
     group.add_argument("--nic-retire", action="store_true")
+    group.add_argument("--nic-dma-retire", action="store_true")
     a = p.parse_args()
     qualify(a.out, {"qemu": a.qemu.resolve(), "code": a.ovmf_code.resolve(),
-                    "variables": a.ovmf_vars.resolve(), "data": a.qemu_data.resolve()}, grant=a.grant, active=a.active, exchange=a.exchange, service=a.service, nic_retire=a.nic_retire)
+                    "variables": a.ovmf_vars.resolve(), "data": a.qemu_data.resolve()}, grant=a.grant, active=a.active, exchange=a.exchange, service=a.service, nic_retire=a.nic_retire, nic_dma_retire=a.nic_dma_retire)

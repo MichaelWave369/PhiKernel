@@ -534,3 +534,25 @@ digest, lost binding or absent progress. This is controlled shutdown
 after a CPU fault, not secondary restart, secondary DMA fault, or continued
 networking after NIC failure. 63 mandatory VM cases; exact-head CI required.
 No local Rust/QEMU, physical hardware or release qualification.
+
+### Reverse containment: terminal secondary DMA fault candidate (post-#69)
+
+Preserve all 63 prior VM cases including the separate CPU terminal
+retirement case. A new r03-dual-nic-dma-retire format-only profile
+uses the existing real VirtIO TX fault mechanism after UDP/ICMP, while
+the filesystem transaction is open. Only the authenticated driver in
+this explicit profile receives the kernel test-canary IOVA; a kernel-origin
+control selects the DMA experiment. Actual requester-48 VT-d fault at
+that unmapped canary address is required. The kernel requires a prior
+armed report and checks the unchanged canary, revokes the secondary
+hardware and process, drains only matching retired fault records,
+then checks primary identity and actual binding. Healthy process
+syscalls and vector-65 interrupts are not discarded when the asynchronous
+NIC DMA fault is noticed on their traps. The retired NIC cannot resume.
+The client proceeds to the same filesystem commit and complete teardown.
+Verifier rejects wrong requester, in-domain addresses, missing/early
+drain, CPU exception substituted for DMA fault, changed peer identity
+and absent post-fault storage IRQ/commit evidence. Raw wire and disk
+checks remain mandatory. 64 actual VM cases required. No secondary
+readmission or post-fault NIC traffic yet; no physical/release claim.
+Local Rust/QEMU not executed; exact-head CI required.

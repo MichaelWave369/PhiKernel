@@ -111,7 +111,7 @@ impl Device {
             }
         }
         let primary = Self::discover_profile(memory, selected_profile(), functions);
-        let secondary = if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") {
+        let secondary = if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire") {
             let nic = Self::discover_profile(memory, DriverProfile::SecondaryNetwork, functions);
             if primary.private_pages.iter().any(|page| nic.private_pages.contains(page))
                 || nic.physical.iter().enumerate().any(|(i, page)| nic.physical[..i].contains(page))
@@ -129,7 +129,7 @@ impl Device {
         let resources = profile.resources();
         let bdf = resources.requester;
         if profile != selected_profile()
-            && !(matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") && profile == DriverProfile::SecondaryNetwork)
+            && !(matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire") && profile == DriverProfile::SecondaryNetwork)
         {
             fail("R03_DEVICE_PROFILE_DENIED");
         }
@@ -370,7 +370,7 @@ impl Device {
     {
         let profile = DriverProfile::SecondaryNetwork;
         let r = profile.resources();
-        if !matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") || warrant.profile() != profile
+        if !matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire") || warrant.profile() != profile
             || !self.dormant_secondary() || self.generation != 0 || space.owner != 108
             || memory.owned(r.dma_owner) != p::DMA_PAGES
             || !iommu.binding_matches(profile, 1, frames)
@@ -405,7 +405,7 @@ impl Device {
         self.live = true;
     }
     pub fn stop_secondary(&mut self) {
-        if !matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") || self.profile != DriverProfile::SecondaryNetwork
+        if !matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire") || self.profile != DriverProfile::SecondaryNetwork
             || !self.live || self.generation != 1
         { fail("R04_SECONDARY_STOP_STATE"); }
         let bdf = self.profile.resources().requester;
@@ -423,7 +423,7 @@ impl Device {
         let r = self.profile.resources();
         self.profile == DriverProfile::SecondaryNetwork
             && pci(r.requester, 0) == ((r.device_id as u32) << 16 | 0x1af4)
-            && !self.live && (self.generation == 0 || (matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") && self.generation == 1)) && self.dma.iter().all(|&v| v == 0)
+            && !self.live && (self.generation == 0 || (matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire") && self.generation == 1)) && self.dma.iter().all(|&v| v == 0)
             && pci(r.requester, 4) & 4 == 0
             && (pci(r.requester, self.msix_cap) >> 16) & 0xc000 == 0x4000
             && unsafe { read8(self.kernel[0] + 20) } == 0
@@ -569,7 +569,7 @@ impl Iommu {
     fn interrupt_entry(&self, profile: DriverProfile) -> u64 {
         let r = profile.resources();
         if !(profile == selected_profile() && r.requester == BDF && r.irte == 0)
-            && !(matches!(crate::MODE, "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") && profile == DriverProfile::SecondaryNetwork
+            && !(matches!(crate::MODE, "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire") && profile == DriverProfile::SecondaryNetwork
                 && r.requester == 48 && r.irte == 1)
         {
             fail("R03_IRTE_PROFILE_DENIED");
@@ -621,7 +621,7 @@ impl Iommu {
     }
     pub fn bind(&mut self, bdf: u16, generation: u16, frames: &[u64; p::DMA_PAGES]) {
         // The secondary binding is private to the explicit grant experiment.
-        if bdf != BDF && !(matches!(crate::MODE, "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") && bdf == 48) {
+        if bdf != BDF && !(matches!(crate::MODE, "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire") && bdf == 48) {
             fail("R03_DEVICE_PROFILE_DENIED");
         }
         let b = self.domains.bind(bdf, generation, frames)
@@ -664,7 +664,7 @@ impl Iommu {
     {
         let profile = DriverProfile::SecondaryNetwork;
         let r = profile.resources();
-        if !matches!(crate::MODE, "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") || warrant.profile() != profile
+        if !matches!(crate::MODE, "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire") || warrant.profile() != profile
             || !nic.dormant_secondary() || !self.secondary_absent()
             || memory.owned(r.dma_owner) != 0
         {

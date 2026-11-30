@@ -343,8 +343,18 @@ pub extern "C" fn _start(role: u64) -> ! {
         let m = e.message;
         if role == 8 && u::info(27) == 1 && e.sender == 0 && e.reply == 0
             && m.operation == p::TEST_NIC_FAULT && m.length == 0 {
-            u::report(0x4f0, driver.info.generation, 1);
-            unsafe { asm!("ud2", options(noreturn)); }
+            let inject = m.argument[0];
+            u::expect(matches!(inject, 1 | 2), 5034);
+            u::report(0x4f0, driver.info.generation, inject);
+            if inject == 1 { unsafe { asm!("ud2", options(noreturn)); } }
+            u::expect(driver.info.forbidden_iova != 0, 5035);
+            let mut frame = [0; net::FRAME];
+            let length = net::arp(&mut frame, &net::GUEST_MAC, None, false);
+            // Existing real VirtIO TX fault mechanism. Never accept a
+            // completion/timeout as success; only kernel VT-d retirement does.
+            let _ = driver.transmit(&frame[..length], true);
+            for _ in 0..1000 { u::call(p::YIELD, 0, 0, 0); }
+            u::exit(2);
         }
         if e.uid != 0 || e.sender != u::info(6) || e.rights & signed::RAW_NETWORK == 0 {
             u::reply(&e, p::PERMISSION, &[]);

@@ -222,5 +222,22 @@ class StoragePeerRecoveryTests(unittest.TestCase):
             verify_storage_peer(rows[::2],driver,service)
 
 
+class SecondaryDmaRetirementTests(unittest.TestCase):
+    def test_requester_drain_and_revocation_are_bound(self):
+        from r03_verify import verify_secondary_dma_fault
+        fault = dict(seq=2,sid=48,iova=0x200000,reason=5,canary_preserved=True)
+        drain = dict(seq=6,sid=48,generation=1,records=1,canary_preserved=True)
+        checkpoints = [dict(seq=n) for n in (1,3,4,5,7)]
+        self.assertEqual(verify_secondary_dma_fault([fault],[drain],*checkpoints),fault)
+        for k,value in (("sid",40),("iova",0x10000000),("reason",0),("canary_preserved",False)):
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                verify_secondary_dma_fault([dict(fault,**{k:value})],[drain],*checkpoints)
+        for k,value in (("sid",40),("generation",2),("records",0),("seq",3),("canary_preserved",False)):
+            with self.subTest(k=k), self.assertRaises(ValueError):
+                verify_secondary_dma_fault([fault],[dict(drain,**{k:value})],*checkpoints)
+        with self.assertRaises(ValueError):
+            verify_secondary_dma_fault([fault],[],*checkpoints)
+
+
 if __name__ == "__main__":
     unittest.main()

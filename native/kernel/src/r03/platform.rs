@@ -85,7 +85,7 @@ pub fn dmar() -> u64 {
         if data.len() < 48 {
             fail("R03_DMAR_LENGTH");
         }
-        let dual = if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire") {
+        let dual = if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire") {
             Some(phikernel_native_r03::dmar_policy::dual_unit(data)
                 .unwrap_or_else(|| fail("R04_DMAR_DUAL_SCOPE_REQUIRED")))
         } else { None };
