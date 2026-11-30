@@ -95,7 +95,8 @@ def parse(raw: str) -> list[dict]:
 
 
 def verify(
-    raw: str, bundle: dict, nonce: str, case: str, returncode: int, timed_out: bool
+    raw: str, bundle: dict, nonce: str, case: str, returncode: int, timed_out: bool,
+    *, require_qi: bool = False,
 ) -> dict:
     require(case in CASES and not timed_out, "unknown or timed-out boot execution")
     loader_case, kernel_case, name, profile, floor, usage = CASES[case]
@@ -259,7 +260,7 @@ def verify(
         "invalid image execution handoff",
     )
     native = verify_native(
-        raw, manifest, nonce, kernel_case, returncode, False, boot_profile=profile
+        raw, manifest, nonce, kernel_case, returncode, False, boot_profile=profile, require_qi=require_qi
     )
     contexts = [e for e in native if e["event"] == "boot_context"]
     require(len(contexts) == 1, "missing copied boot context")

@@ -147,6 +147,7 @@ def execute(
             strict_json((out / "wire/peer.json").read_text()),
             (out / "wire/guest.frames").read_bytes(),
             (out / "wire/test-peer.frames").read_bytes(),
+            require_qi=True,
         )
         if (
             verify_artifacts(build) != manifest

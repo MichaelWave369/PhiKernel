@@ -251,3 +251,32 @@ This candidate adds real PBA register observation but does not claim an
 architectural drain of all posted messages or interrupt-entry-cache
 invalidation. No second device or IRTE is enabled. All 53 existing VM gates
 remain mandatory; exact-head CI must demonstrate the revised reference path.
+
+### Queued VT-d invalidation and interrupt-entry lifecycle candidate (post-#57)
+
+The single-device reference now owns a private legacy 128-bit invalidation
+ring and a separate completion page. The ring starts empty and QI remains
+enabled throughout the boot. Each bounded batch submits global context,
+IOTLB and interrupt-entry-cache invalidation followed by a fenced status
+write; DMA drain flags follow advertised CAP.DRD/DWD support. Completion
+requires matching hardware head/tail and a fresh nonzero hardware-written
+token, with queue errors and timeouts fatal. No mixed register-based
+invalidation while QI is active.
+
+All IRTEs start absent. The signed primary device assignment publishes its
+source-validated IRTE and waits for invalidation completion before enabling
+MSI-X. Revocation masks, resets and disables bus mastering, clears that
+IRTE and completes invalidation before releasing DMA mappings. The existing
+PBA and APIC quarantine still applies before restart. The reserved secondary
+entry remains absent. Two Rust tests check descriptor encodings, ring wrap,
+fresh completion identity and queue errors. Fresh storage, network and
+boot-chain runners explicitly require the new ordered IRTE publish/retire
+receipts; historical verification can still read old receipts. No new
+qualification is claimed until CI runs all 53 existing VM cases.
+
+References: Intel VT-d Architecture Specification, queued invalidation and
+interrupt-entry-cache sections:
+https://cdrdv2-public.intel.com/831418/vt-directed-io-spec.pdf
+. This is an original bounded legacy-QI implementation, not proof of all
+physical posted-message drain behavior, multi-device operation, or release
+qualification.

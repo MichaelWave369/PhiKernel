@@ -9,5 +9,6 @@ pub mod image_manifest;
 pub mod irq_routes;
 pub mod net;
 pub mod protocol;
+pub mod vtd_queue;
 #[cfg(test)]
 mod tests;
