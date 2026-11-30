@@ -230,3 +230,24 @@ invalidation still require explicit treatment before concurrent-device
 qualification. No second requester, IRTE or driver has been enabled. All 53
 previous VM gates remain mandatory; new exact-head CI must establish that
 fault recovery still succeeds with the deferred readmission path.
+
+### Private MSI-X PBA retirement candidate (post-#56)
+
+The active reference now discovers the MSI-X pending-bit array (PBA) and
+complete table from the PCI capability, rejects duplicate capabilities and
+overflowing, overlapping or cross-page table/PBA layouts, and maps both
+privately. All table entries are masked and checked before only entry zero
+is configured for the authorized route. The device PBA is read-only to the
+kernel's retirement path: it never writes bits to fabricate clearance.
+Restart requires the entire bounded PBA to be clear while the device is reset,
+bus mastering is off and the function mask is set. PBA pending participates
+in the existing bounded quiet interval alongside APIC IRR/ISR; a persistent
+pending state fails closed. Readmission checks the PBA again before mapping
+new DMA pages. The verifier checks the new event's ordering when present;
+historical receipts remain readable.
+
+Two host tests cover the private layout and pending-device restart gating.
+This candidate adds real PBA register observation but does not claim an
+architectural drain of all posted messages or interrupt-entry-cache
+invalidation. No second device or IRTE is enabled. All 53 existing VM gates
+remain mandatory; exact-head CI must demonstrate the revised reference path.

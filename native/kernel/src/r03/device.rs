@@ -3,7 +3,7 @@
 use super::memory::{Memory, Space, NX, UC, WRITE};
 use crate::{emit, fail, io};
 use core::sync::atomic::{fence, Ordering};
-use phikernel_native_r03::{dma_domains, image_manifest::{DriverProfile, DriverWarrant}, protocol as p};
+use phikernel_native_r03::{dma_domains, image_manifest::{DriverProfile, DriverWarrant}, irq_routes, protocol as p};
 pub const BDF: u16 = dma_domains::REQUESTERS[0];
 pub fn selected_profile() -> DriverProfile {
     if crate::MODE == "r03-network" { DriverProfile::PrimaryNetwork }
@@ -85,6 +85,8 @@ pub struct Device {
     pub kernel: [u64; 4],
     pub multiplier: u32,
     msix: u64,
+    msix_pba: u64,
+    msix_layout: irq_routes::MsixLayout,
     msix_cap: u8,
     pub generation: u64,
     pub dma: [u64; p::DMA_PAGES],
@@ -121,6 +123,8 @@ impl Device {
         let mut physical = [0u64; 4];
         let mut multiplier = 0;
         let mut msix = 0;
+        let mut msix_pba = 0;
+        let mut msix_entries = 0;
         let mut msix_cap = 0;
         for _ in 0..48 {
             if cap == 0 {
@@ -161,13 +165,21 @@ impl Device {
                     }
                 }
             } else if kind == 0x11 {
-                if cap > 244 {
+                if cap > 244 || msix_cap != 0 {
                     fail("R03_MSIX_CAP_BOUNDS");
                 }
                 msix_cap = cap;
+                let control = (pci(BDF, cap) >> 16) as u16;
+                msix_entries = (control as usize & 0x7ff) + 1;
                 let table = pci(BDF, cap + 4);
-                msix = bar(BDF, (table & 7) as u8) + (table as u64 & !7);
-                pci16(BDF, cap + 2, ((pci(BDF, cap) >> 16) as u16) | 0x4000);
+                let pba = pci(BDF, cap + 8);
+                msix = bar(BDF, (table & 7) as u8)
+                    .checked_add(table as u64 & !7)
+                    .unwrap_or_else(|| fail("R03_MSIX_TABLE_OVERFLOW"));
+                msix_pba = bar(BDF, (pba & 7) as u8)
+                    .checked_add(pba as u64 & !7)
+                    .unwrap_or_else(|| fail("R03_MSIX_PBA_OVERFLOW"));
+                pci16(BDF, cap + 2, control | 0x4000);
             }
             cap = byte(BDF, cap + 1) & !3;
         }
@@ -178,10 +190,10 @@ impl Device {
         for i in 0..4 {
             kernel[i] = memory.mmio(physical[i]);
         }
-        if physical.iter().any(|&page| page == msix & !4095) {
-            fail("R03_MSIX_USER_OVERLAP");
-        }
+        let msix_layout = irq_routes::msix_layout(msix, msix_pba, msix_entries, &physical)
+            .unwrap_or_else(|| fail("R03_MSIX_PRIVATE_LAYOUT"));
         let msix = memory.mmio(msix);
+        let msix_pba = memory.mmio(msix_pba);
         let command = pci(BDF, 4) as u16;
         pci16(BDF, 4, (command | 2 | (1 << 10)) & !4);
         unsafe {
@@ -197,6 +209,8 @@ impl Device {
             kernel,
             multiplier,
             msix,
+            msix_pba,
+            msix_layout,
             msix_cap,
             generation: 0,
             dma: [0; p::DMA_PAGES],
@@ -220,6 +234,9 @@ impl Device {
         if self.live {
             fail("R03_DEVICE_DOUBLE_OWNER");
         }
+        if self.generation != 0 && self.retired_irq_pending() {
+            fail("R03_MSIX_PENDING_BEFORE_READMISSION");
+        }
         self.generation = self.generation.checked_add(1)
             .filter(|&g| g <= u16::MAX as u64)
             .unwrap_or_else(|| fail("R03_DEVICE_GENERATION_EXHAUSTED"));
@@ -239,7 +256,14 @@ impl Device {
         }
         iommu.bind(resources.requester, self.generation as u16, &self.dma);
         unsafe {
-            write32(self.msix + 12, 1);
+            // All entries remain masked except the sole authorized entry.
+            for i in 0..self.msix_layout.entries {
+                let control = self.msix + i as u64 * 16 + 12;
+                write32(control, 1);
+                if read32(control) & 1 == 0 {
+                    fail("R03_MSIX_VECTOR_MASK_READBACK");
+                }
+            }
             write32(self.msix, 0xfee00010);
             write32(self.msix + 4, 0);
             write32(self.msix + 8, 0);
@@ -302,6 +326,19 @@ impl Device {
         self.dma = [0; p::DMA_PAGES];
         self.live = false;
         emit("r03_device_revoke",format_args!(",\"bdf\":{},\"generation\":{},\"dma_pages_reclaimed\":{},\"bus_master_disabled\":true,\"translations_invalidated\":true",BDF,self.generation,pages));
+    }
+    /// Read the entire bounded PBA without attempting to write/clear it.
+    /// Only the reset, bus-master-disabled, function-masked device may be
+    /// inspected as a retired source. Pending bits keep quarantine closed.
+    pub fn retired_irq_pending(&self) -> bool {
+        if self.live || pci(BDF, 4) & 4 != 0
+            || (pci(BDF, self.msix_cap) >> 16) & 0x4000 == 0
+            || unsafe { read8(self.kernel[0] + 20) } != 0
+        {
+            fail("R03_MSIX_RETIREMENT_STATE");
+        }
+        (0..self.msix_layout.pba_words)
+            .any(|i| unsafe { read64(self.msix_pba + i as u64 * 8) } != 0)
     }
     pub fn canary_ok(&self) -> bool {
         let p = core::ptr::addr_of!(CANARY).cast::<u8>();
