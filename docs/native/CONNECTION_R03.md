@@ -343,3 +343,21 @@ and DMA fault) are required separately from the existing 53. An isolated
 inherited socketpair supplies the inert NIC backend; no host network
 forwarding. Existing reference modes retain eight slots and their exact
 contracts. Combined topology is not simultaneous I/O qualification.
+
+### DMAR scope correction (during #61)
+
+Both original push and PR runs reached a checksummed DMAR with one segment-0
+DRHD, flags=0, explicit endpoint scopes 00:05.0 and 00:06.0, then panicked
+with R04_DMAR_DUAL_SCOPE_REQUIRED before IOMMU setup. The previous candidate
+incorrectly required INCLUDE_ALL. The corrected bounded parser validates the
+whole DMAR structure list, accepts exactly one segment-zero DRHD with
+INCLUDE_ALL or both exact endpoint scopes, and rejects missing, duplicate,
+wrong-segment, malformed and multiple-unit configurations. A new receipt
+binds this coverage to the selected IOMMU base; the verifier cross-checks
+the raw scope events. Two host tests cover these policies. No secondary grant
+or DMA/IRQ authority is added. All 55 VM gates remain mandatory.
+Failed artifacts:
+https://github.com/MichaelWave369/PhiKernel/actions/runs/46354976781/artifacts/15348441274
+and
+https://github.com/MichaelWave369/PhiKernel/actions/runs/46354971875/artifacts/15347852095
+.
