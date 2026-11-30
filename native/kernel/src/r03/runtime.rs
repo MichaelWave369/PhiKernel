@@ -7,7 +7,7 @@ use crate::{emit, fail, io, r02::arch};
 use core::fmt;
 use phikernel_native::mechanisms::{Scheduler, State};
 use phikernel_native_r03::{driver_lifecycle, fs::hash, image_manifest as signed, irq_routes, protocol as p};
-const COUNT: usize = if matches!(crate::MODE.as_bytes(), b"r03-dual-discovery") { 10 } else { 8 };
+const COUNT: usize = if matches!(crate::MODE.as_bytes(), b"r03-dual-discovery" | b"r03-dual-grant") { 10 } else { 8 };
 static mut UPDATE_IMAGE: [u8; 65536] = [0; 65536];
 const DRIVER: &[u8] = include_bytes!(env!("PHI3_DRIVER"));
 #[cfg(phikernel_secondary_stage)]
@@ -108,6 +108,8 @@ pub struct Runtime {
     secondary: Option<Device>,
     #[cfg(phikernel_secondary_stage)]
     secondary_stage: Option<Space>,
+    #[cfg(phikernel_secondary_stage)]
+    secondary_frames: Option<[u64; p::DMA_PAGES]>,
     iommu: Iommu,
     tasks: [Task; COUNT],
     scheduler: Scheduler<COUNT>,
@@ -174,7 +176,7 @@ impl Runtime {
             b"disk-rollback" => 13,
             _ => fail("R03_CASE_UNKNOWN"),
         };
-        if crate::MODE == "r03-dual-discovery" && !matches!(case, 1 | 7) {
+        if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant") && !matches!(case, 1 | 7) {
             fail("R04_DUAL_DISCOVERY_CASE");
         }
         let tpm = if case >= 9 {
@@ -208,6 +210,8 @@ impl Runtime {
             secondary,
             #[cfg(phikernel_secondary_stage)]
             secondary_stage: None,
+            #[cfg(phikernel_secondary_stage)]
+            secondary_frames: None,
             iommu,
             tasks: [Task::EMPTY; COUNT],
             scheduler: Scheduler::new(),
@@ -369,7 +373,7 @@ impl Runtime {
         emit("r03_process_admit",format_args!(",\"slot\":{},\"pid\":{},\"uid\":{},\"root\":{},\"entry\":{},\"rights\":{},\"image_sha256\":\"{}\",\"signature_verified\":true",role,pid,uid,space.root,space.entry,rights,Hex(hash(image))));
     }
     fn verify_secondary_denial(&self, stage: u64) {
-        if crate::MODE != "r03-dual-discovery" { return; }
+        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant") { return; }
         let nic = self.secondary.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_MISSING"));
         if COUNT != 10 || !nic.dormant_secondary() || !self.iommu.secondary_absent()
             || self.memory.owned(901) != 0 || self.drivers.get(48).is_ok()
@@ -388,7 +392,7 @@ impl Runtime {
         use signed::DriverProfile::*;
         let pid = 108;
         let profile = SecondaryNetwork;
-        if crate::MODE != "r03-dual-discovery" || self.secondary_stage.is_some()
+        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant") || self.secondary_stage.is_some()
             || self.tasks[8].pid != 0 || self.scheduler.states[8] != State::Empty
             || self.memory.owned(pid) != 0 || !self.device.live
             || !self.secondary.as_ref().is_some_and(Device::dormant_secondary)
@@ -440,6 +444,49 @@ impl Runtime {
             ",\"bdf\":48,\"slot\":8,\"owner\":{},\"root\":{},\"entry\":{},\"pages\":{},\"rights\":{},\"uid\":{},\"epoch\":{},\"image_sha256\":\"{}\",\"manifest_sha256\":\"{}\",\"signature_verified\":true,\"substitution_denied\":true,\"tamper_denied\":true,\"mmio_mapped\":false,\"dma_mapped\":false,\"scheduled\":false",
             pid, space.root, space.entry, pages, manifest.rights, manifest.uid, manifest.epoch,
             Hex(hash(SECONDARY_DRIVER)), Hex(hash(SECONDARY_MANIFEST))));
+        if crate::MODE == "r03-dual-grant" {
+            let nic = self.secondary.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_MISSING"));
+            self.secondary_frames = Some(self.iommu.prepare_secondary(&mut self.memory, nic, warrant));
+            self.check_secondary_tables(0);
+        }
+    }
+    #[cfg(phikernel_secondary_stage)]
+    fn check_secondary_tables(&self, stage: u64) {
+        if crate::MODE != "r03-dual-grant" { return; }
+        let nic = self.secondary.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_MISSING"));
+        let frames = self.secondary_frames.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_TABLE_MISSING"));
+        let space = self.secondary_stage.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_STAGE_MISSING"));
+        if !self.device.live || !nic.dormant_secondary()
+            || !self.iommu.binding_matches(super::device::selected_profile(), self.device.generation, &self.device.dma)
+            || !self.iommu.binding_matches(signed::DriverProfile::SecondaryNetwork, 1, frames)
+            || self.memory.owned(900) != p::DMA_PAGES || self.memory.owned(901) != p::DMA_PAGES
+            || frames.iter().any(|page| self.device.dma.contains(page))
+            || self.tasks[8].pid != 0 || self.scheduler.states[8] != State::Empty
+            || self.drivers.get(48).is_ok()
+            || (0..4).any(|i| self.memory.validate(space, p::MMIO + i * 4096, 1, false).is_ok())
+            || (0..p::DMA_PAGES).any(|i| self.memory.validate(space, p::DMA + i as u64 * 4096, 1, false).is_ok())
+        {
+            fail("R04_SECONDARY_TABLE_ISOLATION");
+        }
+        emit("r04_secondary_tables", format_args!(
+            ",\"stage\":{},\"primary_generation\":{},\"secondary_generation\":1,\"owner\":901,\"pages\":{},\"domain\":2,\"irte\":1,\"vector\":66,\"disjoint\":true,\"context_present\":true,\"irte_present\":true,\"nic_reset\":true,\"bus_master_disabled\":true,\"scheduled\":false",
+            stage, self.device.generation, p::DMA_PAGES));
+    }
+    #[cfg(phikernel_secondary_stage)]
+    fn retire_secondary_tables(&mut self) {
+        if crate::MODE != "r03-dual-grant" { return; }
+        self.check_secondary_tables(2);
+        let frames = self.secondary_frames.take().unwrap_or_else(|| fail("R04_SECONDARY_TABLE_MISSING"));
+        let nic = self.secondary.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_MISSING"));
+        self.iommu.release_secondary(&mut self.memory, nic, &frames);
+        if !self.iommu.binding_matches(super::device::selected_profile(), self.device.generation, &self.device.dma)
+            || self.memory.owned(900) != p::DMA_PAGES || !nic.dormant_secondary()
+        {
+            fail("R04_PRIMARY_AUTHORITY_DISTURBED");
+        }
+        emit("r04_secondary_tables_release", format_args!(
+            ",\"owner\":901,\"pages_reclaimed\":{},\"primary_generation\":{},\"primary_preserved\":true,\"secondary_absent\":true",
+            p::DMA_PAGES, self.device.generation));
     }
     #[cfg(phikernel_secondary_stage)]
     fn release_secondary_stage(&mut self) {
@@ -1629,6 +1676,8 @@ impl Runtime {
         self.retired_cpu = self.retired_cpu.checked_add(retired)
             .unwrap_or_else(|| fail("R03_CPU_ACCOUNTING"));
         self.admit(slot);
+        #[cfg(phikernel_secondary_stage)]
+        self.check_secondary_tables(1);
         emit("r03_driver_restart",format_args!(",\"generation\":{},\"fresh_pid\":{},\"preauthorized_budget\":1,\"old_grants_restored\":false",self.device.generation,self.tasks[slot].pid));
     }
     fn complete(&mut self) -> ! {
@@ -1636,6 +1685,8 @@ impl Runtime {
         if !self.fs_ready || self.irq_total == 0 || !self.device.canary_ok() {
             fail("R03_SERVICE_COMPLETION");
         }
+        #[cfg(phikernel_secondary_stage)]
+        self.retire_secondary_tables();
         for i in [0, 1] {
             if matches!(
                 self.scheduler.states[i],

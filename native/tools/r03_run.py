@@ -162,7 +162,7 @@ def execute(
     ):
         raise ValueError("invalid bounded reference input")
     manifest = verify_artifacts(build)
-    dual = manifest["mode"] == "r03-dual-discovery"
+    dual = manifest["mode"] in ("r03-dual-discovery", "r03-dual-grant")
     if dual and (case not in ("format", "dma-fault") or readonly or tpm_state is not None):
         raise ValueError("invalid combined discovery case")
     disk = disposable(disk)
