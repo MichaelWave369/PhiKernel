@@ -43,6 +43,8 @@ FIELDS = {
     "r04_secondary_enabled": "bdf:i owner:i generation:i vector:i dma_pages:i primary_generation:i mmio_mapped:b bus_master_enabled:b",
     "r04_secondary_irq": "vector:i generation:i owner:i tick:i",
     "r04_retired_nic_irq": "vector:i generation:i tick:i",
+    "r04_nic_dma_fault": "sid:i iova:i reason:i canary_preserved:b",
+    "r04_nic_dma_drain": "sid:i generation:i records:i canary_preserved:b",
     "r04_storage_peer": "stage:i driver_pid:i driver_root:i service_pid:i service_root:i generation:i dma_sha256:s dma_pages:i irq_count:i binding_verified:b nic_retired:b",
     "r04_live_peer": "stage:i primary_generation:i primary_live:b nic_pid:i nic_root:i nic_generation:i service_pid:i service_root:i nic_pages:i service_pages:i dma_pages:i dma_sha256:s irq_count:i binding_verified:b",
     "r04_irte_publish": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
@@ -118,6 +120,21 @@ def verify_dual_service_routes(ipc: list[dict], denied: list[dict], result: dict
             and begins[0]["seq"] < min(e["seq"] for e in workload)
             and max(e["seq"] for e in workload) < result["seq"] < commits[0]["seq"],
             "network workload not inside filesystem transaction")
+
+
+def verify_secondary_dma_fault(faults: list[dict], drains: list[dict], before: dict,
+                               retired: dict, released: dict, finish: dict, after: dict) -> dict:
+    require(len(faults) == len(drains) == 1, "missing unique secondary DMA fault/drain")
+    fault, drain = faults[0], drains[0]
+    require(fault["sid"] == drain["sid"] == 48 and fault["reason"] != 0
+            and 0 < fault["iova"] < (1 << 39) and fault["iova"] % 4096 == 0
+            and not 0x10000000 <= fault["iova"] < 0x10020000
+            and fault["canary_preserved"] is True and drain["canary_preserved"] is True
+            and drain["generation"] == 1 and 1 <= drain["records"] <= 256
+            and before["seq"] < fault["seq"] < retired["seq"] < released["seq"]
+                < finish["seq"] < drain["seq"] < after["seq"],
+            "secondary DMA retirement or fault-drain mismatch")
+    return fault
 
 
 def verify_storage_peer(checks: list[dict], driver: dict, service: dict) -> None:
@@ -224,7 +241,7 @@ def verify(
     if dual_discovery:
         require(not network_profile and boot_profile is None and (case in ("format", "dma-fault") or (manifest["mode"] == "r03-dual-service" and case == "driver-fault")) and require_qi,
                 "invalid dual discovery profile")
-        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire")
+        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire")
     require(
         case in case_numbers and manifest["mode"] in modes,
         "wrong reference case",
@@ -336,10 +353,11 @@ def verify(
         "wrong isolated device",
     )
     exchange = manifest["mode"] == "r03-dual-exchange"
-    nic_retire = manifest["mode"] == "r03-dual-nic-retire"
-    service = manifest["mode"] in ("r03-dual-service", "r03-dual-nic-retire")
+    nic_dma_retire = manifest["mode"] == "r03-dual-nic-dma-retire"
+    nic_retire = manifest["mode"] in ("r03-dual-nic-retire", "r03-dual-nic-dma-retire")
+    service = manifest["mode"] in ("r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire")
     require(not nic_retire or case == "format", "wrong secondary fault case")
-    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire")
+    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire")
     live_fault = service and case in ("driver-fault", "dma-fault")
     require(not active_nic or case == "format" or live_fault, "wrong secondary execution case")
     secondary = by_name.get("r04_secondary_denied", [])
@@ -529,6 +547,8 @@ def verify(
     storage_checks = by_name.get("r04_storage_peer", [])
     retired_nic_irqs = by_name.get("r04_retired_nic_irq", [])
     if nic_retire:
+        require(not by_name.get("r03_dma_fault") and not by_name.get("r03_dma_fault_drain"),
+                "primary DMA fault in secondary-only fault profile")
         primary_driver = [e for e in by_name["r03_process_admit"] if e["slot"] == 0]
         primary_service = [e for e in by_name["r03_process_admit"] if e["slot"] == 1]
         require(len(primary_driver) == len(primary_service) == 1, "storage peer readmitted")
@@ -537,9 +557,20 @@ def verify(
         faults = [e for e in by_name["r03_user_fault"] if e["slot"] == 8]
         injections = [e for e in by_name["r03_user_report"] if e["slot"] == 8 and e["code"] == 0x4f0]
         commits = [e for e in by_name["r03_ipc"] if (e["sender"],e["receiver"],e["operation"]) == (102,101,17)]
-        require(len(faults) == len(injections) == 1 and bool(commits)
-                and (injections[0]["a"],injections[0]["b"]) == (1,1)
-                and result["seq"] < injections[0]["seq"] < before["seq"] < faults[0]["seq"]
+        dma_faults = by_name.get("r04_nic_dma_fault", [])
+        dma_drains = by_name.get("r04_nic_dma_drain", [])
+        if nic_dma_retire:
+            require(not faults, "CPU fault substituted for secondary DMA fault")
+            fault = verify_secondary_dma_fault(dma_faults, dma_drains, before, retired, released,
+                                               finish[0], after)
+        else:
+            require(len(faults) == 1 and not dma_faults and not dma_drains,
+                    "incorrect secondary CPU fault receipt")
+            fault = faults[0]
+        require(len(injections) == 1 and bool(commits)
+                and (injections[0]["a"],injections[0]["b"]) == (1,2 if nic_dma_retire else 1)
+                and finish[0]["reason"] == ("SECONDARY_DMA_FAULT" if nic_dma_retire else "SECONDARY_CPU_FAULT")
+                and result["seq"] < injections[0]["seq"] < before["seq"] < fault["seq"]
                 < retired["seq"] < released["seq"] < finish[0]["seq"] < after["seq"]
                 < commits[0]["seq"] < final["seq"] < revokes_for_tables[-1]["seq"]
                 and len(grants_for_tables) == len(revokes_for_tables) == 1
@@ -549,7 +580,9 @@ def verify(
                         and after["seq"] < e["seq"] < final["seq"] for e in retired_nic_irqs),
                 "NIC fault not contained before actual continued storage commit")
     else:
-        require(not storage_checks and not retired_nic_irqs, "unexpected terminal NIC fault evidence")
+        require(not storage_checks and not retired_nic_irqs
+                and not by_name.get("r04_nic_dma_fault") and not by_name.get("r04_nic_dma_drain"),
+                "unexpected terminal NIC fault evidence")
     services = one("r03_services_start")
     require(
         services["case"] == case_numbers[case]
@@ -741,7 +774,7 @@ def verify(
                 )
                 or (slot == 6 and event["vector"] == 13 and event["error"] == 0)
                 or (slot == 0 and case == "driver-fault" and event["vector"] == 6)
-                or (nic_retire and slot == 8 and event["vector"] == 6 and event["error"] == 0),
+                or (nic_retire and not nic_dma_retire and slot == 8 and event["vector"] == 6 and event["error"] == 0),
                 "unexpected user fault",
             )
         elif name == "r03_irq":
