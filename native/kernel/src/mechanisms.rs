@@ -295,6 +295,20 @@ impl<const N: usize> Scheduler<N> {
         if i>=N || !matches!(self.states[i],State::Running|State::Runnable|State::Blocked) { return Err(Error::State); }
         self.states[i]=if fault {State::Faulted}else{State::Terminated};Ok(())
     }
+    /// Recycle only a faulted slot after the kernel has retired its authority.
+    /// Return its CPU charge so the caller can preserve lifetime accounting.
+    /// No other task, cursor, clock, or aggregate fairness state is changed.
+    pub fn recycle_faulted(&mut self, i: usize) -> Result<u64, Error> {
+        if i >= N || self.states[i] != State::Faulted {
+            return Err(Error::State);
+        }
+        let retired = self.cpu[i];
+        self.cpu[i] = 0;
+        self.blocked[i] = 0;
+        self.ready_since[i] = 0;
+        self.states[i] = State::Empty;
+        Ok(retired)
+    }
     pub fn tick(&mut self, current: Option<usize>) -> Result<(), Error> {
         self.ticks = self.ticks.checked_add(1).ok_or(Error::Exhausted)?;
         if let Some(i) = current {
@@ -392,6 +406,43 @@ mod tests {
         s.cancel(0,true).unwrap();s.cancel(2,true).unwrap();assert_eq!(s.states[1],State::Running);s.tick(Some(1)).unwrap();s.ready(1).unwrap();assert_eq!(s.choose(),Some(1));
         assert_eq!(s.ready(0),Err(Error::State));assert_eq!(s.cancel(2,true),Err(Error::State));assert_eq!(s.cancel(9,true),Err(Error::State));
     }
+    #[test]
+    fn independent_driver_slot_recycling_preserves_peer_execution_and_accounting() {
+        let mut s = Scheduler::<9>::new();
+        for i in [0, 1, 8] { s.admit(i).unwrap(); }
+        assert_eq!(s.choose(), Some(0));
+        s.tick(Some(0)).unwrap();
+        s.block(0).unwrap();
+        assert_eq!(s.choose(), Some(1));
+        s.tick(Some(1)).unwrap();
+        s.ready(1).unwrap();
+        assert_eq!(s.choose(), Some(8));
+        s.tick(Some(8)).unwrap();
+        s.cancel(0, true).unwrap();
+        let peer = (s.cpu[8], s.blocked[8], s.states[8]);
+        assert_eq!(s.recycle_faulted(8), Err(Error::State));
+        assert_eq!(s.recycle_faulted(9), Err(Error::State));
+        let retired = s.recycle_faulted(0).unwrap();
+        assert_eq!(retired, 1);
+        assert_eq!(s.recycle_faulted(0), Err(Error::State));
+        assert_eq!((s.cpu[8], s.blocked[8], s.states[8]), peer);
+        assert_eq!(s.states[1], State::Runnable);
+        assert_eq!(s.cpu[1], 1);
+        s.admit(0).unwrap();
+        s.ready(8).unwrap();
+        assert_eq!(s.choose(), Some(0));
+        s.tick(Some(0)).unwrap();
+        s.ready(0).unwrap();
+        assert_eq!(s.choose(), Some(1));
+        s.tick(Some(1)).unwrap();
+        s.ready(1).unwrap();
+        assert_eq!(s.choose(), Some(8));
+        s.tick(Some(8)).unwrap();
+        assert_eq!(retired + s.cpu.iter().sum::<u64>() + s.idle_ticks, s.ticks);
+        assert_eq!(s.cpu[8], 2);
+        assert!(s.max_ready_wait <= 9);
+    }
+
     #[test]
     fn round_robin_accounts_preemption_block_wake_and_fault() {
         let mut s = Scheduler::<3>::new();
