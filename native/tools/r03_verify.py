@@ -53,6 +53,7 @@ FIELDS = {
     "r03_device_revoke": "bdf:i generation:i dma_pages_reclaimed:i bus_master_disabled:b translations_invalidated:b",
     "r03_driver_restart": "generation:i fresh_pid:i preauthorized_budget:i old_grants_restored:b",
     "r03_retired_irq": "vector:i generation:i tick:i",
+    "r03_msix_quiet": "bdf:i generation:i tick:i pba_clear:b function_masked:b",
     "r03_irq_quiet": "vector:i generation:i start_tick:i tick:i quiet_ticks:i drained:i pending:b in_service:b",
     "r03_dma_fault": "sid:i iova:i reason:i canary_preserved:b",
     "r03_dma_fault_drain": "sid:i generation:i records:i canary_preserved:b",
@@ -562,6 +563,18 @@ def verify(
                 for e in retired_irqs
             ),
             "IRQ retirement not bound to revoked generation",
+        )
+    msix_events = by_name.get("r03_msix_quiet", [])
+    if msix_events:
+        msix = one("r03_msix_quiet")
+        quiet = one("r03_irq_quiet")
+        revocation = next(e for e in by_name["r03_device_revoke"] if e["generation"] == 1)
+        require(
+            fault_case and msix["bdf"] == 40 and msix["generation"] == 1
+            and msix["tick"] == quiet["tick"]
+            and msix["pba_clear"] is True and msix["function_masked"] is True
+            and revocation["seq"] < msix["seq"] < quiet["seq"],
+            "MSI-X PBA clearance not bound to retired device",
         )
     # Older immutable receipts predate the explicit retirement-drain event.
     # If present, the new event must lie strictly between old grant revocation

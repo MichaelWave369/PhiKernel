@@ -1460,11 +1460,15 @@ impl Runtime {
         let Some(fence) = self.restart_fence.as_mut() else { return; };
         let now = self.scheduler.ticks;
         let (pending, in_service) = arch::device_irq_state(65);
-        if !fence.ready(now, pending, in_service)
+        let device_pending = self.device.retired_irq_pending();
+        if !fence.ready(now, pending || device_pending, in_service)
             .unwrap_or_else(|_| fail("R03_IRQ_RETIREMENT_BOUND"))
         {
             return;
         }
+        emit("r03_msix_quiet", format_args!(
+            ",\"bdf\":{},\"generation\":{},\"tick\":{},\"pba_clear\":true,\"function_masked\":true",
+            BDF, self.device.generation, now));
         emit("r03_irq_quiet", format_args!(
             ",\"vector\":65,\"generation\":{},\"start_tick\":{},\"tick\":{},\"quiet_ticks\":{},\"drained\":{},\"pending\":false,\"in_service\":false",
             self.device.generation, fence.start, now, fence.quiet_ticks(now), fence.drained));

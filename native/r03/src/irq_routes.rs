@@ -209,3 +209,69 @@ mod fence_tests {
         assert_eq!(q.retired_irq(10), Err(FenceError::Overflow));
     }
 }
+
+/// The bounded reference maps a complete MSI-X table and pending-bit array
+/// using at most one kernel-only page for each. They may share a page but
+/// must never overlap each other or the user-visible MMIO pages.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MsixLayout {
+    pub entries: usize,
+    pub pba_words: usize,
+}
+pub fn msix_layout(
+    table: u64, pba: u64, entries: usize, user_pages: &[u64; 4],
+) -> Option<MsixLayout> {
+    if entries == 0 || entries > 256 || table == 0 || pba == 0
+        || table & 7 != 0 || pba & 7 != 0
+    {
+        return None;
+    }
+    let table_bytes = entries as u64 * 16;
+    let pba_words = (entries + 63) / 64;
+    let pba_bytes = pba_words as u64 * 8;
+    let table_end = table.checked_add(table_bytes)?;
+    let pba_end = pba.checked_add(pba_bytes)?;
+    if (table & 4095) + table_bytes > 4096
+        || (pba & 4095) + pba_bytes > 4096
+        || (table < pba_end && pba < table_end)
+        || user_pages.iter().any(|&page| {
+            page == (table & !4095) || page == (pba & !4095)
+        })
+    {
+        return None;
+    }
+    Some(MsixLayout { entries, pba_words })
+}
+
+#[cfg(test)]
+mod msix_tests {
+    use super::*;
+    #[test]
+    fn msix_layout_keeps_complete_table_and_pba_kernel_private() {
+        let user = [0x4000, 0x5000, 0x6000, 0x7000];
+        assert_eq!(msix_layout(0x1000, 0x1800, 65, &user),
+            Some(MsixLayout { entries: 65, pba_words: 2 }));
+        assert_eq!(msix_layout(0x1000, 0x2000, 256, &user),
+            Some(MsixLayout { entries: 256, pba_words: 4 }));
+        for (table, pba, entries) in [
+            (0x1000, 0x1800, 0), (0x1000, 0x2000, 257),
+            (0x1001, 0x1800, 3), (0x1000, 0x1801, 3),
+            (0x1ff0, 0x2800, 2), (0x1000, 0x2ff8, 65),
+            (0x1000, 0x1010, 3), (0x4000, 0x1800, 3),
+            (0x1000, 0x5008, 3), (u64::MAX - 7, 0x1800, 1),
+        ] {
+            assert_eq!(msix_layout(table, pba, entries, &user), None);
+        }
+    }
+
+    #[test]
+    fn pending_device_bits_delay_restart_even_with_quiet_apic() {
+        let mut q = RestartFence::new(10);
+        // The caller combines PBA pending with APIC pending.
+        assert_eq!(q.ready(11, true, false), Ok(false));
+        assert_eq!(q.ready(12, true, false), Ok(false));
+        assert_eq!(q.ready(13, false, false), Ok(true));
+        let mut q = RestartFence::new(10);
+        assert_eq!(q.ready(26, true, false), Err(FenceError::Timeout));
+    }
+}
