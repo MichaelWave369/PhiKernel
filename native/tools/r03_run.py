@@ -162,7 +162,10 @@ def execute(
     ):
         raise ValueError("invalid bounded reference input")
     manifest = verify_artifacts(build)
-    dual = manifest["mode"] in ("r03-dual-discovery", "r03-dual-grant")
+    dual = manifest["mode"] in ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute")
+    active_nic = manifest["mode"] == "r03-dual-execute"
+    if active_nic and case != "format":
+        raise ValueError("invalid secondary execution case")
     if dual and (case not in ("format", "dma-fault") or readonly or tpm_state is not None):
         raise ValueError("invalid combined discovery case")
     disk = disposable(disk)
@@ -295,9 +298,19 @@ def execute(
         nic, sealed_peer = socket.socketpair()
         try:
             cmd += ["-netdev", "socket,id=sealed-peer,fd=" + str(nic.fileno()),
-                    "-device", "virtio-net-pci,netdev=sealed-peer,addr=0x6,disable-legacy=on,iommu_platform=on,romfile=,mac=52:54:00:36:90:02"]
+                    "-device", "virtio-net-pci,netdev=sealed-peer,addr=0x6,disable-legacy=on,iommu_platform=on,romfile=,mac=52:54:00:36:90:" + ("01" if active_nic else "02")]
             capture(cmd, out, record, tpm_state=None, swtpm=None, timeout=timeout,
                     extra_fds=(nic.fileno(),))
+            if active_nic:
+                nic.close()
+                sealed_peer.settimeout(2)
+                wire = bytearray()
+                while len(wire) <= 4096:
+                    part = sealed_peer.recv(4097 - len(wire))
+                    if not part:
+                        break
+                    wire.extend(part)
+                (out / "secondary-wire.bin").write_bytes(wire)
         finally:
             nic.close()
             sealed_peer.close()
@@ -320,6 +333,11 @@ def execute(
             require_secondary_stage=dual,
         )
         record["event_count"] = len(events)
+        if active_nic:
+            from secondary_wire import verify_wire
+            wire_path = out / "secondary-wire.bin"
+            verify_wire(wire_path.read_bytes(), nonce)
+            record["secondary_wire_sha256"] = digest(wire_path)
         if readonly or case in (
             "restart",
             "recover",

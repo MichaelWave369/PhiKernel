@@ -40,6 +40,8 @@ FIELDS = {
     "r04_secondary_denied": "stage:i bdf:i vendor:i device_id:i slots:i reset:b bus_master_disabled:b msix_disabled:b context_absent:b irte_absent:b dma_pages:i driver_admitted:b",
     "r04_secondary_stage": "bdf:i slot:i owner:i root:i entry:i pages:i rights:i uid:i epoch:i image_sha256:s manifest_sha256:s signature_verified:b substitution_denied:b tamper_denied:b mmio_mapped:b dma_mapped:b scheduled:b",
     "r04_secondary_stage_release": "owner:i root:i pages_reclaimed:i owner_pages:i scheduled:b",
+    "r04_secondary_enabled": "bdf:i owner:i generation:i vector:i dma_pages:i primary_generation:i mmio_mapped:b bus_master_enabled:b",
+    "r04_secondary_irq": "vector:i generation:i owner:i tick:i",
     "r04_irte_publish": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
     "r04_irte_retire": "bdf:i generation:i vector:i index:i token:i queue_drained:b",
     "r04_secondary_tables": "stage:i primary_generation:i secondary_generation:i owner:i pages:i domain:i irte:i vector:i disjoint:b context_present:b irte_present:b nic_reset:b bus_master_disabled:b scheduled:b",
@@ -86,7 +88,7 @@ def require(condition: bool, reason: str) -> None:
         raise ValueError(reason)
 
 
-def verify_secondary_stage(stage: dict, release: dict, expected: dict | None) -> None:
+def verify_secondary_stage(stage: dict, release: dict, expected: dict | None, *, active: bool = False) -> None:
     require(
         expected is not None
         and (stage["bdf"], stage["slot"], stage["owner"], stage["rights"],
@@ -103,8 +105,9 @@ def verify_secondary_stage(stage: dict, release: dict, expected: dict | None) ->
     )
     require(
         release["owner"] == stage["owner"] and release["root"] == stage["root"]
-        and release["pages_reclaimed"] == stage["pages"] and release["owner_pages"] == 0
-        and release["scheduled"] is False and stage["seq"] < release["seq"],
+        and stage["pages"] <= release["pages_reclaimed"] <= stage["pages"] + (8 if active else 0)
+        and release["owner_pages"] == 0
+        and release["scheduled"] is active and stage["seq"] < release["seq"],
         "invalid secondary staging reclamation",
     )
 
@@ -151,7 +154,7 @@ def verify(
     if dual_discovery:
         require(not network_profile and boot_profile is None and case in ("format", "dma-fault") and require_qi,
                 "invalid dual discovery profile")
-        modes = ("r03-dual-discovery", "r03-dual-grant")
+        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute")
     require(
         case in case_numbers and manifest["mode"] in modes,
         "wrong reference case",
@@ -262,6 +265,8 @@ def verify(
         and device["msix_table_private"] is True,
         "wrong isolated device",
     )
+    active_nic = manifest["mode"] == "r03-dual-execute"
+    require(not active_nic or case == "format", "wrong secondary execution case")
     secondary = by_name.get("r04_secondary_denied", [])
     if dual_discovery:
         require(len(secondary) == 2 and [e["stage"] for e in secondary] == [0, 1],
@@ -304,26 +309,29 @@ def verify(
         stage = one("r04_secondary_stage")
         release = one("r04_secondary_stage_release")
         expected = manifest["native_services"].get("secondarydriver")
-        verify_secondary_stage(stage, release, expected)
+        verify_secondary_stage(stage, release, expected, active=active_nic)
         admits = by_name.get("r03_process_admit", [])
         finishes = by_name.get("r03_process_finish", [])
         require(bool(admits) and bool(finishes)
-                and all(e["slot"] < 8 and e["pid"] != stage["owner"] and e["root"] != stage["root"]
+                and all((active_nic and e["slot"] == 8 and e["pid"] == stage["owner"] and e["root"] == stage["root"])
+                        or (e["slot"] < 8 and e["pid"] != stage["owner"] and e["root"] != stage["root"])
                         for e in admits if e["seq"] < release["seq"])
-                and all(e["slot"] < 8 and e["pid"] != stage["owner"] for e in finishes)
+                and all((active_nic and e["slot"] == 8 and e["pid"] == stage["owner"])
+                        or (e["slot"] < 8 and e["pid"] != stage["owner"]) for e in finishes)
                 and all(e["root"] != stage["root"] for e in by_name.get("r03_image_activate", []))
                 and secondary[0]["seq"] < min(e["seq"] for e in by_name["r03_device_grant"])
                 < stage["seq"] < one("r03_services_start")["seq"]
-                and max(e["seq"] for e in finishes) < release["seq"] < secondary[1]["seq"],
+                and (active_nic or max(e["seq"] for e in finishes) < release["seq"])
+                and release["seq"] < secondary[1]["seq"],
                 "secondary staging overlaps live authority or has invalid lifetime")
-    grant_profile = manifest["mode"] == "r03-dual-grant"
+    grant_profile = manifest["mode"] == "r03-dual-grant" or active_nic
     table_checks = by_name.get("r04_secondary_tables", [])
     if grant_profile:
         require(dual_discovery and require_secondary_stage, "grant profile requires staging")
         published = one("r04_irte_publish")
         retired = one("r04_irte_retire")
         released = one("r04_secondary_tables_release")
-        checks = [0, 1, 2] if case == "dma-fault" else [0, 2]
+        checks = [0] if active_nic else ([0, 1, 2] if case == "dma-fault" else [0, 2])
         require([e["stage"] for e in table_checks] == checks, "missing concurrent table checks")
         for e in table_checks:
             require((e["primary_generation"], e["secondary_generation"], e["owner"], e["pages"],
@@ -344,7 +352,8 @@ def verify(
         require(one("r04_secondary_stage")["seq"] < published["seq"] < table_checks[0]["seq"]
                 < one("r03_services_start")["seq"]
                 and table_checks[-1]["seq"] < retired["seq"] < released["seq"]
-                < revokes_for_tables[-1]["seq"] < one("r04_secondary_stage_release")["seq"],
+                < revokes_for_tables[-1]["seq"]
+                and (active_nic or revokes_for_tables[-1]["seq"] < one("r04_secondary_stage_release")["seq"]),
                 "wrong dual table lifecycle order")
         if case == "dma-fault":
             require(revokes_for_tables[0]["seq"] < grants_for_tables[1]["seq"] <
@@ -354,11 +363,41 @@ def verify(
         require(not table_checks and not any(by_name.get(k) for k in
                 ("r04_irte_publish", "r04_irte_retire", "r04_secondary_tables_release")),
                 "unexpected secondary table authority")
+    if active_nic:
+        enabled = one("r04_secondary_enabled")
+        stage = one("r04_secondary_stage")
+        finish = [e for e in by_name.get("r03_process_finish", []) if e["slot"] == 8]
+        admit = [e for e in by_name.get("r03_process_admit", []) if e["slot"] == 8]
+        irqs = by_name.get("r04_secondary_irq", [])
+        tx = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x4e0]
+        completions = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x403]
+        ready = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x402]
+        require(len(admit) == len(finish) == len(tx) == len(completions) == len(ready) == 1 and bool(irqs),
+                "missing actual secondary execution/IRQ")
+        require((enabled["bdf"], enabled["owner"], enabled["generation"], enabled["vector"],
+                 enabled["dma_pages"], enabled["primary_generation"]) == (48,108,1,66,32,1)
+                and enabled["mmio_mapped"] is True and enabled["bus_master_enabled"] is True
+                and table_checks[0]["seq"] < enabled["seq"] < admit[0]["seq"]
+                and admit[0]["root"] == stage["root"] and admit[0]["entry"] == stage["entry"]
+                and ready[0]["a"] == 1 and ready[0]["b"] == 2
+                and completions[0]["a"] == 1 and completions[0]["b"] == 0
+                and tx[0]["a"] == (int(nonce[:8],16) & 0x3fffffff) and tx[0]["b"] == 60
+                and admit[0]["seq"] < ready[0]["seq"] < completions[0]["seq"] < tx[0]["seq"] < retired["seq"]
+                and all(e["vector"] == 66 and e["generation"] == 1 and e["owner"] == 108
+                        and admit[0]["seq"] < e["seq"] < retired["seq"] for e in irqs)
+                and released["seq"] < finish[0]["seq"] < one("r04_secondary_stage_release")["seq"]
+                < revokes_for_tables[-1]["seq"]
+                and finish[0]["pages_reclaimed"] == one("r04_secondary_stage_release")["pages_reclaimed"]
+                and finish[0]["state"] == "TERMINATED",
+                "secondary execution authority or teardown mismatch")
+    else:
+        require(not by_name.get("r04_secondary_enabled") and not by_name.get("r04_secondary_irq"),
+                "unexpected secondary execution")
     services = one("r03_services_start")
     require(
         services["case"] == case_numbers[case]
         and services["processes"]
-        == 6 + int(boot_profile in ("installer", "install-cut"))
+        == 6 + int(boot_profile in ("installer", "install-cut")) + int(active_nic)
         and all(
             services[k] is False
             for k in (
@@ -392,6 +431,8 @@ def verify(
     }
     if boot_profile in ("installer", "install-cut"):
         roles[7] = "installer"
+    if active_nic:
+        roles[8] = "secondarydriver"
     for event in events:
         name = event["event"]
         if name in ("r03_process_admit", "r03_image_activate"):
@@ -490,7 +531,7 @@ def verify(
         elif name == "r03_tick":
             ticks += 1
             require(
-                event["tick"] == ticks and 0 <= event["runnable_mask"] < 256,
+                event["tick"] == ticks and 0 <= event["runnable_mask"] < (512 if active_nic else 256),
                 "tick sequence mismatch",
             )
             slot = event["slot"]

@@ -403,3 +403,35 @@ traffic are granted. This qualifies table publication/retirement only
 if exact-head CI passes two additional real VM cases, format and DMA-fault,
 bringing the mandatory suite to 57. Active device delivery and concurrent
 I/O remain next gates. Physical hardware/release remain unqualified.
+
+### Authenticated secondary ring-3 execution candidate (post-#63)
+
+The separate r03-dual-execute format-only reference retains the prior 57
+VM cases and adds one new case. It takes the authenticated staged NIC
+ELF and prepared hardware tables, maps the NIC's four private MMIO pages
+and 32 DMA frames into the distinct PID-108 address space, sets MSI-X
+remappable handle 1, enables bus mastering, and admits slot 8 with a
+separate capability, lifecycle and IRQ route. Actual vector 66 delivery
+is accounted independently of vector 65. The ring-3 NIC driver performs
+one bounded TX with a boot-cookie challenge through the isolated QEMU
+socket, then parks without publishing a network service. The independent
+host validates exact length-prefixed bytes and the boot cookie, allowing
+only the previously observed exact firmware startup frame as an optional
+prefix. Storage still executes its unchanged filesystem workload, and
+the secondary hardware is retired, DMA reclaimed and its process closed
+before primary teardown. New verifier receipts bind the ELF, IRQ, TX,
+hardware enable, table retirement and process cleanup; no claim of full
+concurrent networking service or active cross-device fault recovery.
+Local Rust/QEMU not executed; exact-head CI required (58 total VM cases).
+
+### Secondary execution compile repair (during #64)
+
+Both the original push and pull-request native workflows failed the three
+R0.3 image-build jobs with the same parser diagnostic at runtime.rs:482:
+missing closing delimiter in the secondary IRQ route assignment. The
+32 Rust policy/mechanism tests and non-R0.3 native-reference job passed;
+R0.3 VM execution did not start. Correct the delimiter and use checked
+slot lookups in the shared denial and completion paths so legacy eight-slot
+builds do not directly index reserved slots eight/nine. No hardware,
+wire, teardown or VM acceptance requirement is removed. The repaired
+head requires fresh CI on all 58 cases; it is not qualified by this repair.

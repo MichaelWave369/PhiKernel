@@ -51,7 +51,7 @@ def compile_efi(target_dir: Path, source: str, commit: str, mode: str) -> bytes:
         from r03_deps import prepare
         from r03_userspace import build_services
         config=prepare(NATIVE/"out/r03-dependencies")
-        secondary = mode in ("r03-dual-discovery", "r03-dual-grant")
+        secondary = mode in ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute")
         services=build_services(target_dir/"services",config,network=mode=="r03-network",secondary=secondary)
         if secondary:
             env["RUSTFLAGS"] += " --cfg phikernel_secondary_stage"
@@ -121,7 +121,7 @@ def build(out: Path, mode: str, reproducible: bool, require_clean: bool = False)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=NATIVE / "out/normal")
-    parser.add_argument("--mode", choices=["normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery", "r03-network", "r03-dual-discovery", "r03-dual-grant"], default="normal")
+    parser.add_argument("--mode", choices=["normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery", "r03-network", "r03-dual-discovery", "r03-dual-grant", "r03-dual-execute"], default="normal")
     parser.add_argument("--check-reproducible", action="store_true")
     parser.add_argument("--require-clean", action="store_true")
     args = parser.parse_args()
