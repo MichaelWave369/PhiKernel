@@ -229,6 +229,20 @@ impl Runtime {
             installer_done: !installer,
         }
     }
+    fn driver_slot(&self) -> usize {
+        self.drivers.scheduler_slot(BDF, COUNT)
+            .unwrap_or_else(|_| fail("R03_DRIVER_SLOT_DENIED"))
+    }
+    fn active_driver_slot(&self, route: irq_routes::Route) -> usize {
+        let slot = self.drivers.active_slot(route.requester, route.owner, route.generation, COUNT)
+            .unwrap_or_else(|_| fail("R03_DRIVER_SLOT_IDENTITY"));
+        if self.tasks[slot].pid != route.owner
+            || !matches!(self.scheduler.states[slot], State::Running | State::Runnable | State::Blocked)
+        {
+            fail("R03_DRIVER_SLOT_STATE");
+        }
+        slot
+    }
     fn driver(&self) -> &driver_lifecycle::Lifecycle {
         self.drivers.get(BDF).unwrap_or_else(|_| fail("R03_DRIVER_LIFECYCLE_DENIED"))
     }
@@ -250,7 +264,7 @@ impl Runtime {
         let (image, raw) = Self::image(role);
         let manifest = signed::authenticate(raw, image, &signed::DEVELOPMENT_ROOT)
             .unwrap_or_else(|_| fail("R03_BOOT_IMAGE_SIGNATURE"));
-        let pid = 100 + role as u64 + if role == 0 { self.driver().restarts() * 1000 } else { 0 };
+        let pid = 100 + role as u64 + if role == self.driver_slot() { self.driver().restarts() * 1000 } else { 0 };
         let uid = match role {
             0 | 1 | 7 => 0,
             2 => 1001,
@@ -275,7 +289,7 @@ impl Runtime {
             }
         };
         if manifest.kind
-            != (if role == 0 {
+            != (if role == self.driver_slot() {
                 signed::DRIVER_IMAGE
             } else {
                 signed::USER_IMAGE
@@ -285,7 +299,7 @@ impl Runtime {
         {
             fail("R03_BOOT_ROLE_MANIFEST");
         }
-        let driver_warrant = if role == 0 {
+        let driver_warrant = if role == self.driver_slot() {
             Some(signed::authenticate_driver(
                 raw, image, &signed::DEVELOPMENT_ROOT, super::device::selected_profile(),
             ).unwrap_or_else(|_| fail("R03_DRIVER_WARRANT")))
@@ -308,7 +322,7 @@ impl Runtime {
             ..arch::Frame::EMPTY
         };
         frame.regs[8] = role as u64;
-        let device_cap = if role == 0 {
+        let device_cap = if role == self.driver_slot() {
             ((self.cookie as u64 + self.device.generation + 1) << 8) | 0xd0
         } else {
             0
@@ -324,9 +338,9 @@ impl Runtime {
             epoch: manifest.epoch,
             ..Task::EMPTY
         };
-        if role == 0 {
+        if role == self.driver_slot() {
             self.device
-                .assign(&mut self.memory, &mut self.tasks[0].space, &mut self.iommu,
+                .assign(&mut self.memory, &mut self.tasks[role].space, &mut self.iommu,
                     driver_warrant.unwrap_or_else(|| fail("R03_DRIVER_WARRANT")));
             self.primary_irq = Some(self.irq_routes.activate(
                 super::device::selected_profile(), pid, self.device.generation,
@@ -479,8 +493,9 @@ impl Runtime {
                 }
                 let route = self.irq_routes.deliver(65)
                     .unwrap_or_else(|_| fail("R03_IRQ_ROUTE_INACTIVE"));
+                let slot = self.active_driver_slot(route);
                 if Some(route) != self.primary_irq || !self.device.live
-                    || route.owner != self.tasks[0].pid
+                    || slot != self.driver_slot()
                     || route.generation != self.device.generation
                 {
                     fail("R03_IRQ_ROUTE_IDENTITY");
@@ -496,22 +511,22 @@ impl Runtime {
                         route.generation, route.owner, self.scheduler.ticks
                     ),
                 );
-                if matches!(self.tasks[0].wait, Wait::Irq(_))
-                    && self.scheduler.states[0] == State::Blocked
+                if matches!(self.tasks[slot].wait, Wait::Irq(_))
+                    && self.scheduler.states[slot] == State::Blocked
                 {
                     if !self.irq_routes.take(route)
                         .unwrap_or_else(|_| fail("R03_IRQ_ROUTE_IDENTITY"))
                     {
                         fail("R03_IRQ_ROUTE_EMPTY");
                     }
-                    self.tasks[0].wait = Wait::None;
-                    self.tasks[0].frame.set_ax(0);
-                    self.scheduler.ready(0).unwrap();
+                    self.tasks[slot].wait = Wait::None;
+                    self.tasks[slot].frame.set_ax(0);
+                    self.scheduler.ready(slot).unwrap();
                     emit(
                         "r03_wake",
                         format_args!(
-                            ",\"slot\":0,\"kind\":\"IRQ\",\"tick\":{}",
-                            self.scheduler.ticks
+                            ",\"slot\":{},\"kind\":\"IRQ\",\"tick\":{}",
+                            slot, self.scheduler.ticks
                         ),
                     );
                 }
@@ -532,7 +547,7 @@ impl Runtime {
             vector => {
                 let i = previous.unwrap_or_else(|| fail("R03_SUPERVISOR_FAULT"));
                 emit("r03_user_fault",format_args!(",\"slot\":{},\"pid\":{},\"vector\":{},\"error\":{},\"address\":{},\"rip\":{},\"cs\":{},\"root\":{}",i,self.tasks[i].pid,vector,f.error,address,f.rip,f.cs,root));
-                if i == 0 && self.case == 6 && self.driver().restarts() == 0 && vector == 6 {
+                if i == self.driver_slot() && self.case == 6 && self.driver().restarts() == 0 && vector == 6 {
                     self.finish(i, true, "DRIVER_INJECTED_FAULT");
                     self.restart();
                 } else if i == 6 && vector == 13 && f.error == 0 {
@@ -568,7 +583,12 @@ impl Runtime {
             {
                 fail("R03_UNEXPECTED_DMA_FAULT");
             }
-            self.finish(0, true, "DMA_FAULT");
+            let route = self.primary_irq.unwrap_or_else(|| fail("R03_IRQ_ROUTE_INACTIVE"));
+            if route.requester != sid || route.generation != self.device.generation {
+                fail("R03_DRIVER_SLOT_IDENTITY");
+            }
+            let slot = self.active_driver_slot(route);
+            self.finish(slot, true, "DMA_FAULT");
             let drained = self.iommu.drain_retired_fault((sid, at, reason));
             if !self.device.canary_ok() {
                 fail("R03_DMA_CANARY_AFTER_RETIREMENT");
@@ -668,7 +688,7 @@ impl Runtime {
             p::DEVICE => {
                 if a == 0 || a != self.tasks[i].device_cap {
                     result = p::BAD_HANDLE;
-                } else if i != 0 || !self.device.live
+                } else if i != self.driver_slot() || !self.device.live
                     || !self.driver().active(self.tasks[i].pid, self.device.generation) {
                     result = p::PERMISSION;
                 } else if c != core::mem::size_of::<p::DeviceInfo>() as u64 {
@@ -716,7 +736,7 @@ impl Runtime {
             p::IRQ_WAIT => {
                 if a == 0 || a != self.tasks[i].device_cap {
                     result = p::BAD_HANDLE;
-                } else if i != 0 || !self.device.live
+                } else if i != self.driver_slot() || !self.device.live
                     || !self.driver().active(self.tasks[i].pid, self.device.generation) {
                     result = p::PERMISSION;
                 } else if network() && b != 0 && b > self.scheduler.ticks.saturating_add(1000) {
@@ -841,7 +861,7 @@ impl Runtime {
             p::REPORT => {
                 emit("r03_user_report",format_args!(",\"slot\":{},\"pid\":{},\"code\":{},\"a\":{},\"b\":{},\"cs\":27,\"root\":{},\"tick\":{}",i,self.tasks[i].pid,a,b,c,self.tasks[i].space.root,self.scheduler.ticks));
                 self.tasks[i].reports += 1;
-                if i == 0 && ((a == 0x302 && !network()) || (a == 0x402 && network())) {
+                if i == self.driver_slot() && ((a == 0x302 && !network()) || (a == 0x402 && network())) {
                     let pid = self.tasks[i].pid;
                     self.driver_mut().mark_ready(pid, b)
                         .unwrap_or_else(|_| fail("R03_DRIVER_LIFECYCLE_READY"));
@@ -1384,7 +1404,11 @@ impl Runtime {
     }
     fn finish(&mut self, i: usize, fault: bool, reason: &str) {
         let pid = self.tasks[i].pid;
-        if i == 0 {
+        if i == self.driver_slot() {
+            let route = self.primary_irq.unwrap_or_else(|| fail("R03_IRQ_ROUTE_INACTIVE"));
+            if self.active_driver_slot(route) != i || route.requester != BDF {
+                fail("R03_DRIVER_SLOT_IDENTITY");
+            }
             self.device.revoke(&mut self.memory, &mut self.iommu);
             let route = self.primary_irq.take()
                 .unwrap_or_else(|| fail("R03_IRQ_ROUTE_INACTIVE"));
@@ -1481,14 +1505,20 @@ impl Runtime {
             ",\"vector\":65,\"generation\":{},\"start_tick\":{},\"tick\":{},\"quiet_ticks\":{},\"drained\":{},\"pending\":false,\"in_service\":false",
             self.device.generation, fence.start, now, fence.quiet_ticks(now), fence.drained));
         self.restart_fence = None;
-        self.retired_cpu += self.scheduler.cpu[0];
-        self.scheduler.cpu[0] = 0;
-        self.scheduler.blocked[0] = 0;
+        let slot = self.driver_slot();
+        if self.tasks[slot].device_cap != 0 || self.memory.owned(self.tasks[slot].pid) != 0
+            || self.tasks[slot].messages != 0 || self.tasks[slot].wait != Wait::None
+        {
+            fail("R03_DRIVER_SLOT_NOT_RETIRED");
+        }
         self.driver_mut().authorize_restart()
             .unwrap_or_else(|_| fail("R03_DRIVER_LIFECYCLE_RESTART"));
-        self.scheduler.states[0] = State::Empty;
-        self.admit(0);
-        emit("r03_driver_restart",format_args!(",\"generation\":{},\"fresh_pid\":{},\"preauthorized_budget\":1,\"old_grants_restored\":false",self.device.generation,self.tasks[0].pid));
+        let retired = self.scheduler.recycle_faulted(slot)
+            .unwrap_or_else(|_| fail("R03_DRIVER_SLOT_RECYCLE"));
+        self.retired_cpu = self.retired_cpu.checked_add(retired)
+            .unwrap_or_else(|| fail("R03_CPU_ACCOUNTING"));
+        self.admit(slot);
+        emit("r03_driver_restart",format_args!(",\"generation\":{},\"fresh_pid\":{},\"preauthorized_budget\":1,\"old_grants_restored\":false",self.device.generation,self.tasks[slot].pid));
     }
     fn complete(&mut self) -> ! {
         arch::stop_timer();

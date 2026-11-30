@@ -112,6 +112,26 @@ impl Ledger {
         if slot.profile.is_none() { return Err(Error::Denied); }
         Ok(slot)
     }
+    /// Slot zero is the historical reference driver. Slot eight is reserved
+    /// for the future secondary network driver; current runtime capacity is
+    /// still eight and must explicitly reject that slot.
+    pub fn scheduler_slot(&self, requester: u16, capacity: usize) -> Result<usize, Error> {
+        self.get(requester)?;
+        let slot = match Self::index(requester)? {
+            0 => 0,
+            1 => 8,
+            _ => return Err(Error::Denied),
+        };
+        if slot >= capacity { return Err(Error::Denied); }
+        Ok(slot)
+    }
+    pub fn active_slot(&self, requester: u16, pid: u64, generation: u64, capacity: usize)
+        -> Result<usize, Error>
+    {
+        let slot = self.scheduler_slot(requester, capacity)?;
+        if !self.get(requester)?.active(pid, generation) { return Err(Error::Identity); }
+        Ok(slot)
+    }
     pub fn closed(&self) -> bool {
         self.slots.iter().all(|s| s.profile.is_none() || s.state == State::Closed)
     }
@@ -121,6 +141,29 @@ impl Ledger {
 mod tests {
     use super::*;
     use DriverProfile::*;
+    #[test]
+    fn scheduler_slots_are_requester_and_generation_bound() {
+        let mut l = Ledger::new();
+        l.configure(PrimaryBlock, 1).unwrap();
+        assert_eq!(l.scheduler_slot(48, 9), Err(Error::Denied));
+        l.configure(SecondaryNetwork, 1).unwrap();
+        assert_eq!(l.scheduler_slot(48, 8), Err(Error::Denied));
+        assert_eq!(l.scheduler_slot(40, 0), Err(Error::Denied));
+        l.get_mut(40).unwrap().admit(PrimaryBlock, 100, 1).unwrap();
+        l.get_mut(48).unwrap().admit(SecondaryNetwork, 108, 1).unwrap();
+        assert_eq!(l.active_slot(40, 100, 1, 9), Ok(0));
+        assert_eq!(l.active_slot(48, 108, 1, 9), Ok(8));
+        assert_eq!(l.active_slot(40, 108, 1, 9), Err(Error::Identity));
+        assert_eq!(l.active_slot(48, 108, 2, 9), Err(Error::Identity));
+        l.get_mut(40).unwrap().retire(100, 1, true).unwrap();
+        assert_eq!(l.active_slot(40, 100, 1, 9), Err(Error::Identity));
+        assert_eq!(l.active_slot(48, 108, 1, 9), Ok(8));
+        l.get_mut(40).unwrap().authorize_restart().unwrap();
+        l.get_mut(40).unwrap().admit(PrimaryBlock, 1100, 2).unwrap();
+        assert_eq!(l.active_slot(40, 100, 1, 9), Err(Error::Identity));
+        assert_eq!(l.active_slot(40, 1100, 2, 9), Ok(0));
+    }
+
     #[test]
     fn independent_lifecycles_do_not_share_readiness_or_restart_budget() {
         let mut l = Ledger::new();

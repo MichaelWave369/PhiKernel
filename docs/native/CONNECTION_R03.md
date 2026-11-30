@@ -302,3 +302,26 @@ readmission ordering and budget exhaustion. These are policy tests, not
 simultaneous driver scheduling or hardware evidence. The existing 53 VM gates
 are unchanged and must pass at the published head. Next steps require
 independent scheduler slots, device discovery and actual concurrent I/O.
+
+### Checked requester-to-scheduler binding candidate (post-#59)
+
+The real native scheduler now exposes a checked faulted-slot recycle operation
+that returns the retired CPU charge, resets only the chosen slot, and refuses
+running, runnable, blocked, empty, terminated or out-of-range slots. The
+runtime uses it for driver restart after hardware retirement, checking that
+the previous capability, memory owner and pending mailbox/wait are gone.
+DMA fault dispatch and IRQ wakeups resolve the active requester, PID and
+generation to its configured scheduler slot, check task identity/state, and
+never blindly wake slot zero. The historical primary slot remains zero; the
+future secondary NIC slot eight is reserved in policy and explicitly denied
+by the current eight-slot runtime capacity. Existing IPC role numbering and
+the reference scheduler fairness bound are unchanged.
+
+A real host Scheduler<9> test exercises independent peer execution and
+CPU accounting across faulted-slot recycling; a lifecycle test covers
+requester-specific slot lookup, stale PID/generation and capacity denial.
+These are host mechanism tests, not concurrent VM device evidence. The
+next milestone is a separate expanded-capacity native profile with two
+actual driver slots, independent hardware discovery and signed service
+admission. Existing 53 VM gates remain mandatory. No secondary device,
+DMA grant or IRQ route is enabled by this candidate.
