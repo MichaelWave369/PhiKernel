@@ -22,3 +22,104 @@ def verify_wire(raw: bytes, nonce: str) -> None:
                 + cookie.to_bytes(8, "little")).ljust(60, b"\0")
     if frames != [expected]:
         raise ValueError("missing, duplicate or incorrect secondary challenge frame")
+
+
+# Independent isolated challenge peer. The guest cannot derive the random
+# 128-bit challenge from boot configuration or the initial transmitted frame.
+import threading
+import socket
+
+def _packet(frame: bytes) -> bytes:
+    return len(frame).to_bytes(4, "big") + frame
+
+def _frames(raw: bytes) -> list[bytes]:
+    if len(raw) > 4096:
+        raise ValueError("unbounded secondary transcript")
+    frames = []
+    at = 0
+    while at < len(raw):
+        if len(raw)-at < 4:
+            raise ValueError("truncated frame length")
+        size = int.from_bytes(raw[at:at+4], "big")
+        at += 4
+        if not 14 <= size <= 512 or at+size > len(raw):
+            raise ValueError("invalid frame length")
+        frames.append(raw[at:at+size])
+        at += size
+    return frames
+
+def _exchange_frames(nonce: str, challenge: bytes) -> tuple[bytes, bytes, bytes]:
+    if len(challenge) != 16:
+        raise ValueError("wrong challenge length")
+    cookie = (int(nonce[:8], 16) & 0x3fffffff).to_bytes(8, "little")
+    tx = bytes.fromhex("02000000000152540036900188b5")
+    rx = bytes.fromhex("52540036900102000000000188b5")
+    return ((tx + b"PHI-NIC-EXEC" + cookie).ljust(60, b"\0"),
+            (rx + b"PHI-NIC-RESP" + cookie + challenge).ljust(60, b"\0"),
+            (tx + b"PHI-NIC-ACK!" + cookie + challenge).ljust(60, b"\0"))
+
+def verify_exchange(raw: bytes, inbound: bytes, nonce: str, events: list[dict]) -> None:
+    sent = _frames(inbound)
+    if len(sent) != 1 or len(sent[0]) != 60:
+        raise ValueError("missing single host challenge")
+    challenge = sent[0][34:50]
+    hello, reply, ack = _exchange_frames(nonce, challenge)
+    actual = _frames(raw)
+    if actual and actual[0] == STARTUP_MLD:
+        actual.pop(0)
+    if sent != [reply] or actual != [hello, ack]:
+        raise ValueError("wrong, missing or duplicated exchange frame")
+    expected = tuple(int.from_bytes(challenge[i:i+8], "little") for i in (0,8))
+    reports = [e for e in events if e.get("event") == "r03_user_report"
+               and e.get("slot") == 8 and e.get("code") in (0x4e1,0x4e2)]
+    if [e["code"] for e in reports] != [0x4e1,0x4e2] or any(
+        (e["a"],e["b"]) != expected for e in reports
+    ):
+        raise ValueError("ring-3 reports do not match host challenge")
+
+class ExchangePeer(threading.Thread):
+    def __init__(self, sock: socket.socket, nonce: str, challenge: bytes, out):
+        super().__init__(daemon=True)
+        self.sock = sock
+        self.hello, self.reply, self.ack = _exchange_frames(nonce, challenge)
+        self.out = out
+        self.error = None
+
+    def run(self):
+        raw = bytearray()
+        inbound = bytearray()
+        cursor = 0
+        seen = 0
+        try:
+            self.sock.settimeout(65)
+            while True:
+                part = self.sock.recv(4097-len(raw))
+                if not part:
+                    break
+                raw.extend(part)
+                if len(raw) > 4096:
+                    raise ValueError("unbounded secondary peer data")
+                while len(raw)-cursor >= 4:
+                    size = int.from_bytes(raw[cursor:cursor+4], "big")
+                    if not 14 <= size <= 512:
+                        raise ValueError("invalid secondary frame size")
+                    if len(raw)-cursor < size+4:
+                        break
+                    frame = bytes(raw[cursor+4:cursor+4+size])
+                    cursor += size+4
+                    if cursor == size+4 and frame == STARTUP_MLD:
+                        continue
+                    if seen == 0 and frame == self.hello:
+                        packet = _packet(self.reply)
+                        self.sock.sendall(packet)
+                        inbound.extend(packet)
+                    elif seen != 1 or frame != self.ack:
+                        raise ValueError("unexpected secondary frame")
+                    seen += 1
+            if cursor != len(raw) or seen != 2:
+                raise ValueError("incomplete secondary exchange")
+        except (OSError, ValueError) as exc:
+            self.error = str(exc)
+        finally:
+            (self.out / "secondary-wire.bin").write_bytes(raw)
+            (self.out / "secondary-inbound.bin").write_bytes(inbound)

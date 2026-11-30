@@ -304,6 +304,24 @@ pub extern "C" fn _start(role: u64) -> ! {
         frame[26..34].copy_from_slice(&cookie.to_le_bytes());
         u::expect(driver.transmit(&frame, false).is_ok(), 5031);
         u::report(0x4e0, cookie, 60);
+        if u::info(24) == 1 {
+            let mut incoming = [0u8; net::FRAME];
+            let length = driver.receive(&mut incoming).unwrap_or_else(|_| u::exit(2));
+            u::expect(length == 60
+                && incoming[..6] == net::GUEST_MAC
+                && incoming[6..12] == [2,0,0,0,0,1]
+                && incoming[12..14] == [0x88,0xb5]
+                && &incoming[14..26] == b"PHI-NIC-RESP"
+                && incoming[26..34] == cookie.to_le_bytes()
+                && incoming[50..60].iter().all(|&v| v == 0), 5032);
+            let a = u64::from_le_bytes(incoming[34..42].try_into().unwrap());
+            let b = u64::from_le_bytes(incoming[42..50].try_into().unwrap());
+            u::report(0x4e1, a, b);
+            frame[14..26].copy_from_slice(b"PHI-NIC-ACK!");
+            frame[34..50].copy_from_slice(&incoming[34..50]);
+            u::expect(driver.transmit(&frame, false).is_ok(), 5033);
+            u::report(0x4e2, a, b);
+        }
         // Park without exposing a network service or accepting an IPC route.
         let _ = u::receive();
         u::exit(2);

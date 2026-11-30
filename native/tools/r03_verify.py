@@ -154,7 +154,7 @@ def verify(
     if dual_discovery:
         require(not network_profile and boot_profile is None and case in ("format", "dma-fault") and require_qi,
                 "invalid dual discovery profile")
-        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute")
+        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange")
     require(
         case in case_numbers and manifest["mode"] in modes,
         "wrong reference case",
@@ -265,7 +265,8 @@ def verify(
         and device["msix_table_private"] is True,
         "wrong isolated device",
     )
-    active_nic = manifest["mode"] == "r03-dual-execute"
+    exchange = manifest["mode"] == "r03-dual-exchange"
+    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange")
     require(not active_nic or case == "format", "wrong secondary execution case")
     secondary = by_name.get("r04_secondary_denied", [])
     if dual_discovery:
@@ -372,7 +373,8 @@ def verify(
         tx = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x4e0]
         completions = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x403]
         ready = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x402]
-        require(len(admit) == len(finish) == len(tx) == len(completions) == len(ready) == 1 and bool(irqs),
+        require(len(admit) == len(finish) == len(tx) == len(ready) == 1
+                and len(completions) == (3 if exchange else 1) and bool(irqs),
                 "missing actual secondary execution/IRQ")
         require((enabled["bdf"], enabled["owner"], enabled["generation"], enabled["vector"],
                  enabled["dma_pages"], enabled["primary_generation"]) == (48,108,1,66,32,1)
@@ -390,6 +392,18 @@ def verify(
                 and finish[0]["pages_reclaimed"] == one("r04_secondary_stage_release")["pages_reclaimed"]
                 and finish[0]["state"] == "TERMINATED",
                 "secondary execution authority or teardown mismatch")
+        rx = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x4e1]
+        echo = [e for e in by_name.get("r03_user_report", []) if e["slot"] == 8 and e["code"] == 0x4e2]
+        if exchange:
+            require(len(rx) == len(echo) == 1
+                    and [(e["a"], e["b"]) for e in completions] == [(1,0),(1,1),(2,1)]
+                    and tx[0]["seq"] < completions[1]["seq"] < rx[0]["seq"]
+                    < completions[2]["seq"] < echo[0]["seq"] < retired["seq"]
+                    and (rx[0]["a"],rx[0]["b"]) == (echo[0]["a"],echo[0]["b"])
+                    and len(irqs) >= 2,
+                    "secondary RX/echo completion sequence absent")
+        else:
+            require(not rx and not echo, "unexpected secondary exchange reports")
     else:
         require(not by_name.get("r04_secondary_enabled") and not by_name.get("r04_secondary_irq"),
                 "unexpected secondary execution")
