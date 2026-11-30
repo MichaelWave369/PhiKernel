@@ -623,3 +623,27 @@ https://github.com/MichaelWave369/PhiKernel/actions/runs/46516136951/artifacts/1
 and https://github.com/MichaelWave369/PhiKernel/actions/runs/46516121109/artifacts/15425297052.
 All 65 cases require fresh qualification; new restart case not reached
 in original failed runs. Local Rust/QEMU not executed.
+
+### Timer-bounded recovery wait repair (during #71)
+
+The staged-table generation repair passed the original 64 real VM cases
+in both native workflows; all 34 mechanism tests also passed. Both new
+restart captures show a real NIC UD2, requester-48 IRTE retirement,
+32 DMA pages and 26 process pages reclaimed, and unchanged primary
+storage binding with 13 primary interrupts at the retirement checkpoint.
+The client then asserted 5405 before the next APIC tick (tick 3 in PR
+run, tick 18 in push run). A fixed 10000-iteration polling loop is not
+a timer deadline. Replace it with an atomic test-report request and
+scheduler block, a 128-tick client deadline, and wake only on the
+generation-two service recovery receipt or timeout. Preserve the
+independent 16-tick APIC/PBA quarantine bound, stale-capability tests,
+hardware readback, real wire exchange and filesystem commit gates.
+Verifier requires exact block/wake identity, elapsed ticks, recovery
+before wake, wake before first queue completion, and rejects timeout,
+wrong slot, missing or duplicate receipts. The request is still
+limited to client slot 2 in the explicit restart profile. No security
+check relaxed. Prior captures do not qualify NIC restart.
+Artifacts:
+https://github.com/MichaelWave369/PhiKernel/actions/runs/46531464823/artifacts/15433236084
+and https://github.com/MichaelWave369/PhiKernel/actions/runs/46531458315/artifacts/15433306442.
+Fresh exact-head CI required for all 65 gates; local Rust/QEMU not run.

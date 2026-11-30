@@ -141,6 +141,20 @@ def verify_secondary_dma_fault(faults: list[dict], drains: list[dict], before: d
     return fault
 
 
+def verify_nic_recovery_wait(blocks: list[dict], wakes: list[dict], requested: dict,
+                             recovered: dict, first_completion: dict) -> None:
+    block = [e for e in blocks if e["kind"] == "NIC_RECOVERY"]
+    wake = [e for e in wakes if e["kind"] == "NIC_RECOVERY"]
+    require(len(block) == len(wake) == 1
+            and not any(e["kind"] == "NIC_RECOVERY_TIMEOUT" for e in wakes)
+            and block[0]["slot"] == wake[0]["slot"] == 2
+            and requested["seq"] < block[0]["seq"] < recovered["seq"] < wake[0]["seq"] < first_completion["seq"]
+            and block[0]["tick"] == requested["tick"]
+            and recovered["tick"] <= wake[0]["tick"]
+            and 1 <= wake[0]["tick"] - block[0]["tick"] < 128,
+            "secondary recovery wait missing, premature, or expired")
+
+
 def verify_nic_restart_receipts(quiet: dict, restart: dict, drained: list[dict]) -> None:
     require((quiet["vector"],quiet["generation"]) == (66,1)
             and 1 <= quiet["quiet_ticks"] <= quiet["tick"] - quiet["start_tick"] <= 16
@@ -609,6 +623,8 @@ def verify(
             requested, recovered = report(2,0x4e4), report(9,0x4e5)
             denial = by_name.get("r03_syscall_denied", [])
             verify_nic_restart_receipts(quiet,restart,retired_nic_irqs)
+            verify_nic_recovery_wait(by_name.get("r03_block", []), by_name.get("r03_wake", []),
+                                     requested,recovered,completions[0])
             require((requested["a"],requested["b"],recovered["a"],recovered["b"]) == (1,0,2,1)
                     and (admit[0]["pid"],admit[1]["pid"],finish[1]["pid"],finish[1]["state"]) == (108,1108,1108,"TERMINATED")
                     and (enables[1]["bdf"],enables[1]["owner"],enables[1]["generation"],enables[1]["vector"],
@@ -642,7 +658,9 @@ def verify(
                 and not by_name.get("r04_nic_dma_fault") and not by_name.get("r04_nic_dma_drain"),
                 "unexpected terminal NIC fault evidence")
     if not nic_restart:
-        require(not by_name.get("r04_nic_quiet") and not by_name.get("r04_nic_restart"), "unexpected secondary readmission")
+        require(not by_name.get("r04_nic_quiet") and not by_name.get("r04_nic_restart")
+                and not any(e["kind"].startswith("NIC_RECOVERY") for name in ("r03_block","r03_wake")
+                            for e in by_name.get(name, [])), "unexpected secondary readmission")
     services = one("r03_services_start")
     require(
         services["case"] == case_numbers[case]

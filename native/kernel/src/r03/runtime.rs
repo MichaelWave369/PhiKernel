@@ -59,6 +59,7 @@ enum Wait {
     Service(u64),
     Client,
     Installer,
+    NicRecovery(u64),
 }
 #[derive(Clone, Copy)]
 struct Task {
@@ -1014,6 +1015,20 @@ impl Runtime {
     }
     fn wake_services(&mut self) {
         for i in 0..COUNT {
+            if let Wait::NicRecovery(deadline) = self.tasks[i].wait {
+                if !nic_restart() || i != 2 || self.scheduler.states[i] != State::Blocked {
+                    fail("R04_SECONDARY_WAIT_IDENTITY");
+                }
+                if self.secondary_recovered || self.scheduler.ticks >= deadline {
+                    let ready = self.secondary_recovered && self.scheduler.ticks < deadline;
+                    self.tasks[i].wait = Wait::None;
+                    self.tasks[i].frame.set_ax(if ready { 0 } else { p::TIMED_OUT as u64 });
+                    self.scheduler.ready(i).unwrap();
+                    emit("r03_wake",format_args!(
+                        ",\"slot\":2,\"kind\":\"{}\",\"tick\":{}",
+                        if ready { "NIC_RECOVERY" } else { "NIC_RECOVERY_TIMEOUT" },self.scheduler.ticks));
+                }
+            }
             if let Wait::Irq(deadline) = self.tasks[i].wait {
                 if (network() || (dual_execute() && i == 8))
                     && deadline != 0
@@ -1373,6 +1388,15 @@ impl Runtime {
                     m.argument[0] = 1;
                     self.deliver(8, p::Envelope { message: m, ..p::Envelope::EMPTY })
                         .unwrap_or_else(|_| fail("R04_NIC_FAULT_NOTICE"));
+                    // Request and block atomically. Yield-loop iteration count
+                    // is not elapsed APIC time and can expire in a single tick.
+                    let deadline = self.scheduler.ticks.checked_add(128)
+                        .unwrap_or_else(|| fail("R04_SECONDARY_WAIT_CLOCK"));
+                    self.tasks[i].wait = Wait::NicRecovery(deadline);
+                    self.scheduler.block(i).unwrap();
+                    emit("r03_block",format_args!(
+                        ",\"slot\":2,\"kind\":\"NIC_RECOVERY\",\"tick\":{}",self.scheduler.ticks));
+                    return false;
                 }
                 if nic_restart() && i == 9 && a == 0x4e5 {
                     if b != 2 || c != 1 || self.secondary_recovered || self.secondary_closed
