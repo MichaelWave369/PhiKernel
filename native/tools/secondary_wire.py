@@ -125,29 +125,39 @@ class ExchangePeer(threading.Thread):
             (self.out / "secondary-inbound.bin").write_bytes(inbound)
 
 
-def classify_service_guest(guest: list[bytes], *, verified_dma_retirement: bool = False):
+def classify_service_guest(guest: list[bytes], *, verified_dma_retirement: bool = False,
+                           verified_dma_restart: bool = False):
     from network_peer import classify_guest
-    parsed = [classify_guest(frame, allow_denied_dma=verified_dma_retirement,
+    if verified_dma_retirement and verified_dma_restart:
+        raise ValueError("mixed DMA wire profiles")
+    parsed = [classify_guest(frame, allow_denied_dma=verified_dma_retirement or verified_dma_restart,
                              first_frame=i == 0) for i,frame in enumerate(guest)]
     blocked = [i for i, (kind, _) in enumerate(parsed) if kind == "DMA_BLOCKED_ZERO_FRAME"]
-    if blocked and blocked != [len(parsed)-1]:
-        raise ValueError("duplicate or nonterminal blocked DMA artifact")
+    # Terminal retirement comes after the successful exchange. Restart
+    # injects before the first ARP; allow only that exact negative prefix,
+    # following the optional first firmware startup MLD artifact.
+    prefix = int(bool(parsed) and parsed[0][0] == "STARTUP_MLD_ARTIFACT")
+    expected = prefix if verified_dma_restart else len(parsed)-1
+    if blocked and blocked != [expected]:
+        raise ValueError("duplicate or misplaced blocked DMA artifact")
     return parsed, len(blocked)
 
 
 def verify_service_wire(raw: bytes, inbound: bytes, peer: dict, nonce: str, *,
-                        verified_dma_retirement: bool = False) -> int:
+                        verified_dma_retirement: bool = False,
+                        verified_dma_restart: bool = False) -> int:
     import hashlib
     from network_peer import decode_wire, echo_reply, udp
     guest, host = decode_wire(raw), decode_wire(inbound)
-    parsed, blocked = classify_service_guest(guest, verified_dma_retirement=verified_dma_retirement)
+    parsed, blocked = classify_service_guest(guest, verified_dma_retirement=verified_dma_retirement,
+                                             verified_dma_restart=verified_dma_restart)
     if parsed and parsed[0][0] == "STARTUP_MLD_ARTIFACT":
         native = parsed[1:]
     else:
         native = parsed
-    # Never credit the terminal all-zero emulator artifact as native traffic.
+    # Negative emulator artifacts are never successful traffic.
     if blocked:
-        native = native[:-1]
+        native = native[1:] if verified_dma_restart else native[:-1]
     udp_challenge = b"PHI-NATIVE-UDP04" + nonce.encode()
     icmp_challenge = b"PHI-NATIVE-ICMP4" + nonce.encode()
     if native != [("ARP_REQUEST",b""),("UDP",udp_challenge),("ARP_REPLY",b""),
@@ -165,6 +175,10 @@ def verify_service_wire(raw: bytes, inbound: bytes, peer: dict, nonce: str, *,
         or [e["kind"] for e in incoming] != expected_inputs or len(host) != 14
         or len(outgoing)+len(incoming) != len(peer["events"])):
         raise ValueError("missing dual-service input/output evidence")
+    if verified_dma_restart and blocked:
+        zero_at = next(i for i,e in enumerate(peer["events"]) if e["kind"] == "DMA_BLOCKED_ZERO_FRAME")
+        if any(e["direction"] == "TEST_PEER_TO_GUEST" for e in peer["events"][:zero_at]):
+            raise ValueError("blocked DMA artifact after host protocol input")
     for rows, frames in ((outgoing,guest),(incoming,host)):
         if len(rows) != len(frames) or any(e["bytes"] != len(frame) or e["sha256"] != hashlib.sha256(frame).hexdigest() for e,frame in zip(rows,frames)):
             raise ValueError("dual-service wire identity mismatch")

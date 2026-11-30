@@ -295,5 +295,37 @@ class SecondaryRecoveryWaitTests(unittest.TestCase):
             verify_nic_recovery_wait([blocked],[wake,wake],requested,recovered,completion)
 
 
+class SecondaryDmaRestartTests(unittest.TestCase):
+    def test_dma_restart_accepts_only_exact_pre_exchange_artifact(self):
+        from secondary_wire import classify_service_guest
+        from network_peer import STARTUP_MLD
+        arp = bytes.fromhex("ffffffffffff52540036900108060001080006040001525400369001c0000202000000000000c0000201000000000000000000000000000000000000")
+        for prefix in ([], [STARTUP_MLD]):
+            parsed,count = classify_service_guest(prefix+[bytes(60),arp],verified_dma_restart=True)
+            self.assertEqual(count,1)
+            self.assertEqual(parsed[-2:], [("DMA_BLOCKED_ZERO_FRAME",b""),("ARP_REQUEST",b"")])
+            self.assertEqual(classify_service_guest(prefix+[arp],verified_dma_restart=True)[1],0)
+            for bad in (prefix+[arp,bytes(60)],prefix+[bytes(60),bytes(60),arp],
+                        prefix+[bytes(59),arp],prefix+[bytes(61),arp],
+                        prefix+[bytes(59)+b"\x01",arp]):
+                with self.assertRaises(ValueError):
+                    classify_service_guest(bad,verified_dma_restart=True)
+        with self.assertRaises(ValueError):
+            classify_service_guest([bytes(60),arp],verified_dma_retirement=True)
+        with self.assertRaises(ValueError):
+            classify_service_guest([bytes(60),arp],verified_dma_retirement=True,verified_dma_restart=True)
+
+    def test_dma_drain_precedes_quiet_fence(self):
+        from r03_verify import verify_dma_restart_fence
+        drain,checkpoint,quiet = dict(seq=5),dict(seq=6),dict(seq=9)
+        irq = dict(seq=8)
+        verify_dma_restart_fence(drain,checkpoint,quiet,[irq])
+        for bad in (dict(seq=6),dict(seq=10)):
+            with self.assertRaises(ValueError):
+                verify_dma_restart_fence(bad,checkpoint,quiet,[irq])
+        with self.assertRaises(ValueError):
+            verify_dma_restart_fence(drain,checkpoint,quiet,[dict(seq=4)])
+
+
 if __name__ == "__main__":
     unittest.main()

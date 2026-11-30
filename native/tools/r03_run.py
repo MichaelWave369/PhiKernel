@@ -162,13 +162,13 @@ def execute(
     ):
         raise ValueError("invalid bounded reference input")
     manifest = verify_artifacts(build)
-    dual = manifest["mode"] in ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
-    nic_retire = manifest["mode"] in ("r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
-    service = manifest["mode"] in ("r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
+    dual = manifest["mode"] in ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart")
+    nic_retire = manifest["mode"] in ("r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart")
+    service = manifest["mode"] in ("r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart")
     if nic_retire and case != "format":
         raise ValueError("invalid secondary fault case")
     exchange = manifest["mode"] == "r03-dual-exchange"
-    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
+    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart")
     if active_nic and case != "format" and not (service and case in ("driver-fault", "dma-fault")):
         raise ValueError("invalid secondary execution case")
     if dual and ((case not in ("format", "dma-fault") and not (service and case == "driver-fault")) or readonly or tpm_state is not None):
@@ -309,7 +309,7 @@ def execute(
             if service:
                 from network_peer import Peer
                 peer = Peer(sealed_peer, out / "wire", nonce,
-                            allow_denied_dma=manifest["mode"] == "r03-dual-nic-dma-retire")
+                            allow_denied_dma=manifest["mode"] in ("r03-dual-nic-dma-retire", "r03-dual-nic-dma-restart"))
                 peer.start()
                 try:
                     capture(cmd, out, record, tpm_state=None, swtpm=None, timeout=timeout,
@@ -374,17 +374,21 @@ def execute(
             # The serial verifier above has already required the actual
             # requester-48 fault, matching drain and storage continuation.
             # Only this profile can classify a terminal zero DMA artifact.
-            dma_retirement_verified = manifest["mode"] == "r03-dual-nic-dma-retire"
+            dma_retirement_verified = manifest["mode"] in ("r03-dual-nic-dma-retire", "r03-dual-nic-dma-restart")
+            dma_restart_verified = manifest["mode"] == "r03-dual-nic-dma-restart"
             if dma_retirement_verified and (
                 sum(e["event"] == "r04_nic_dma_fault" for e in events) != 1
                 or sum(e["event"] == "r04_nic_dma_drain" for e in events) != 1
             ):
                 raise ValueError("missing verified secondary DMA retirement")
+            if dma_restart_verified and sum(e["event"] == "r04_nic_restart" for e in events) != 1:
+                raise ValueError("missing verified secondary DMA readmission")
             record["denied_dma_zero_frames"] = verify_service_wire(
                 (out / "wire/guest.frames").read_bytes(),
                 (out / "wire/test-peer.frames").read_bytes(),
                 strict_json((out / "wire/peer.json").read_text()), nonce,
-                verified_dma_retirement=dma_retirement_verified)
+                verified_dma_retirement=dma_retirement_verified and not dma_restart_verified,
+                verified_dma_restart=dma_restart_verified)
             record["wire_sha256"] = {name: digest(out / "wire" / name) for name in
                                       ("guest.frames", "test-peer.frames", "peer.json")}
         elif active_nic:

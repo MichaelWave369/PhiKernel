@@ -7,7 +7,7 @@ use crate::{emit, fail, io, r02::arch};
 use core::fmt;
 use phikernel_native::mechanisms::{Scheduler, State};
 use phikernel_native_r03::{driver_lifecycle, fs::hash, image_manifest as signed, irq_routes, protocol as p};
-const COUNT: usize = if matches!(crate::MODE.as_bytes(), b"r03-dual-discovery" | b"r03-dual-grant" | b"r03-dual-execute" | b"r03-dual-exchange" | b"r03-dual-service" | b"r03-dual-nic-retire" | b"r03-dual-nic-dma-retire" | b"r03-dual-nic-restart") { 10 } else { 8 };
+const COUNT: usize = if matches!(crate::MODE.as_bytes(), b"r03-dual-discovery" | b"r03-dual-grant" | b"r03-dual-execute" | b"r03-dual-exchange" | b"r03-dual-service" | b"r03-dual-nic-retire" | b"r03-dual-nic-dma-retire" | b"r03-dual-nic-restart" | b"r03-dual-nic-dma-restart") { 10 } else { 8 };
 static mut UPDATE_IMAGE: [u8; 65536] = [0; 65536];
 const DRIVER: &[u8] = include_bytes!(env!("PHI3_DRIVER"));
 #[cfg(phikernel_secondary_stage)]
@@ -25,12 +25,12 @@ const CLIENT: &[u8] = include_bytes!(env!("PHI3_CLIENT"));
 const PROBE: &[u8] = include_bytes!(env!("PHI3_PROBE"));
 const COMPUTE: &[u8] = include_bytes!(env!("PHI3_COMPUTE"));
 const HARDWARE_PROBE: &[u8] = include_bytes!(env!("PHI3_HARDWAREPROBE"));
-fn dual_execute() -> bool { matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire" | "r03-dual-nic-restart") }
+fn dual_execute() -> bool { matches!(crate::MODE, "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire" | "r03-dual-nic-restart" | "r03-dual-nic-dma-restart") }
 fn dual_exchange() -> bool { crate::MODE == "r03-dual-exchange" }
-fn dual_service() -> bool { matches!(crate::MODE, "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire" | "r03-dual-nic-restart") }
-fn nic_retire() -> bool { matches!(crate::MODE, "r03-dual-nic-retire" | "r03-dual-nic-dma-retire" | "r03-dual-nic-restart") }
-fn nic_dma_retire() -> bool { crate::MODE == "r03-dual-nic-dma-retire" }
-fn nic_restart() -> bool { crate::MODE == "r03-dual-nic-restart" }
+fn dual_service() -> bool { matches!(crate::MODE, "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire" | "r03-dual-nic-restart" | "r03-dual-nic-dma-restart") }
+fn nic_retire() -> bool { matches!(crate::MODE, "r03-dual-nic-retire" | "r03-dual-nic-dma-retire" | "r03-dual-nic-restart" | "r03-dual-nic-dma-restart") }
+fn nic_dma_retire() -> bool { matches!(crate::MODE, "r03-dual-nic-dma-retire" | "r03-dual-nic-dma-restart") }
+fn nic_restart() -> bool { matches!(crate::MODE, "r03-dual-nic-restart" | "r03-dual-nic-dma-restart") }
 fn network() -> bool {
     crate::MODE == "r03-network"
 }
@@ -199,7 +199,7 @@ impl Runtime {
             b"disk-rollback" => 13,
             _ => fail("R03_CASE_UNKNOWN"),
         };
-        if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire" | "r03-dual-nic-restart") && !(matches!(case, 1 | 7) || (dual_service() && case == 6)) {
+        if matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire" | "r03-dual-nic-restart" | "r03-dual-nic-dma-restart") && !(matches!(case, 1 | 7) || (dual_service() && case == 6)) {
             fail("R04_DUAL_DISCOVERY_CASE");
         }
         if nic_retire() && case != 1 { fail("R04_NIC_RETIRE_CASE"); }
@@ -413,7 +413,7 @@ impl Runtime {
         emit("r03_process_admit",format_args!(",\"slot\":{},\"pid\":{},\"uid\":{},\"root\":{},\"entry\":{},\"rights\":{},\"image_sha256\":\"{}\",\"signature_verified\":true",role,pid,uid,space.root,space.entry,rights,Hex(hash(image))));
     }
     fn verify_secondary_denial(&self, stage: u64) {
-        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire" | "r03-dual-nic-restart") { return; }
+        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire" | "r03-dual-nic-restart" | "r03-dual-nic-dma-restart") { return; }
         let nic = self.secondary.as_ref().unwrap_or_else(|| fail("R04_SECONDARY_MISSING"));
         if COUNT != 10 || !nic.dormant_secondary() || !self.iommu.secondary_absent()
             || self.memory.owned(901) != 0 || self.secondary_irq.is_some()
@@ -447,7 +447,7 @@ impl Runtime {
         use signed::DriverProfile::*;
         let pid = 108;
         let profile = SecondaryNetwork;
-        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire" | "r03-dual-nic-restart") || self.secondary_stage.is_some()
+        if !matches!(crate::MODE, "r03-dual-discovery" | "r03-dual-grant" | "r03-dual-execute" | "r03-dual-exchange" | "r03-dual-service" | "r03-dual-nic-retire" | "r03-dual-nic-dma-retire" | "r03-dual-nic-restart" | "r03-dual-nic-dma-restart") || self.secondary_stage.is_some()
             || self.tasks[8].pid != 0 || self.scheduler.states[8] != State::Empty
             || self.memory.owned(pid) != 0 || !self.device.live
             || !self.secondary.as_ref().is_some_and(Device::dormant_secondary)
@@ -576,8 +576,12 @@ impl Runtime {
         } else { "OPERATOR_VM_TEARDOWN" });
         if fault {
             if nic_restart() {
-                if self.iommu.fault().is_some() { fail("R04_SECONDARY_UNEXPECTED_DMA_FAULT"); }
-                self.secondary_fence = Some(irq_routes::RestartFence::new(self.scheduler.ticks));
+                // For DMA faults collect_dma_fault still owns the matching
+                // retirement record. Start the quiet fence only after drain.
+                if !nic_dma_retire() {
+                    if self.iommu.fault().is_some() { fail("R04_SECONDARY_UNEXPECTED_DMA_FAULT"); }
+                    self.secondary_fence = Some(irq_routes::RestartFence::new(self.scheduler.ticks));
+                }
             } else {
                 self.drivers.get_mut(48).unwrap().close_faulted(108, 1)
                     .unwrap_or_else(|_| fail("R04_SECONDARY_FAULT_CLOSE"));
@@ -963,6 +967,7 @@ impl Runtime {
             #[cfg(phikernel_secondary_stage)]
             if nic_dma_retire() && sid == 48 {
                 if !self.secondary_fault_armed || self.secondary_closed
+                    || !self.secondary.as_ref().is_some_and(|n| n.live && n.generation == 1)
                     || at != self.device_forbidden() || reason == 0 || !self.device.canary_ok()
                 { fail("R04_UNEXPECTED_SECONDARY_DMA_FAULT"); }
                 emit("r04_nic_dma_fault", format_args!(
@@ -973,6 +978,12 @@ impl Runtime {
                 emit("r04_nic_dma_drain", format_args!(
                     ",\"sid\":48,\"generation\":1,\"records\":{},\"canary_preserved\":true", drained));
                 self.check_storage_peer(1);
+                if nic_restart() {
+                    if self.secondary_fence.is_some() || self.iommu.fault().is_some() {
+                        fail("R04_SECONDARY_DMA_RESTART_DRAIN");
+                    }
+                    self.secondary_fence = Some(irq_routes::RestartFence::new(self.scheduler.ticks));
+                }
                 return true;
             }
             emit(
@@ -1120,7 +1131,7 @@ impl Runtime {
                         common: p::MMIO, notify: p::MMIO+4096, isr: p::MMIO+8192,
                         configuration: p::MMIO+12288, notify_multiplier: nic.multiplier as u64,
                         dma: p::DMA, iova: p::IOVA, dma_bytes: p::DMA_PAGES as u64*4096,
-                        capability: a, forbidden_iova: if nic_dma_retire() { self.device_forbidden() } else { 0 }, inject: 0 };
+                        capability: a, forbidden_iova: if nic_dma_retire() && route.generation == 1 { self.device_forbidden() } else { 0 }, inject: 0 };
                     let bytes = unsafe { core::slice::from_raw_parts(&info as *const _ as *const u8, core::mem::size_of_val(&info)) };
                     result = self.memory.copy_to(&self.tasks[i].space, b, bytes).map_or(p::POINTER, |_| 0);
                 }
@@ -1385,7 +1396,7 @@ impl Runtime {
                     { fail("R04_SECONDARY_RESTART_REQUEST"); }
                     let mut m = p::Message::EMPTY;
                     m.operation = p::TEST_NIC_FAULT;
-                    m.argument[0] = 1;
+                    m.argument[0] = if nic_dma_retire() { 2 } else { 1 };
                     self.deliver(8, p::Envelope { message: m, ..p::Envelope::EMPTY })
                         .unwrap_or_else(|_| fail("R04_NIC_FAULT_NOTICE"));
                     // Request and block atomically. Yield-loop iteration count
