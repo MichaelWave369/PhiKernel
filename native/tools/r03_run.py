@@ -308,7 +308,8 @@ def execute(
                     "-device", "virtio-net-pci,netdev=sealed-peer,addr=0x6,disable-legacy=on,iommu_platform=on,romfile=,mac=52:54:00:36:90:" + ("01" if active_nic else "02")]
             if service:
                 from network_peer import Peer
-                peer = Peer(sealed_peer, out / "wire", nonce)
+                peer = Peer(sealed_peer, out / "wire", nonce,
+                            allow_denied_dma=manifest["mode"] == "r03-dual-nic-dma-retire")
                 peer.start()
                 try:
                     capture(cmd, out, record, tpm_state=None, swtpm=None, timeout=timeout,
@@ -370,9 +371,20 @@ def execute(
         if service:
             from secondary_wire import verify_service_wire
             from contracts import strict_json
-            verify_service_wire((out / "wire/guest.frames").read_bytes(),
-                                (out / "wire/test-peer.frames").read_bytes(),
-                                strict_json((out / "wire/peer.json").read_text()), nonce)
+            # The serial verifier above has already required the actual
+            # requester-48 fault, matching drain and storage continuation.
+            # Only this profile can classify a terminal zero DMA artifact.
+            dma_retirement_verified = manifest["mode"] == "r03-dual-nic-dma-retire"
+            if dma_retirement_verified and (
+                sum(e["event"] == "r04_nic_dma_fault" for e in events) != 1
+                or sum(e["event"] == "r04_nic_dma_drain" for e in events) != 1
+            ):
+                raise ValueError("missing verified secondary DMA retirement")
+            record["denied_dma_zero_frames"] = verify_service_wire(
+                (out / "wire/guest.frames").read_bytes(),
+                (out / "wire/test-peer.frames").read_bytes(),
+                strict_json((out / "wire/peer.json").read_text()), nonce,
+                verified_dma_retirement=dma_retirement_verified)
             record["wire_sha256"] = {name: digest(out / "wire" / name) for name in
                                       ("guest.frames", "test-peer.frames", "peer.json")}
         elif active_nic:

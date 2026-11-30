@@ -125,15 +125,29 @@ class ExchangePeer(threading.Thread):
             (self.out / "secondary-inbound.bin").write_bytes(inbound)
 
 
-def verify_service_wire(raw: bytes, inbound: bytes, peer: dict, nonce: str) -> None:
+def classify_service_guest(guest: list[bytes], *, verified_dma_retirement: bool = False):
+    from network_peer import classify_guest
+    parsed = [classify_guest(frame, allow_denied_dma=verified_dma_retirement,
+                             first_frame=i == 0) for i,frame in enumerate(guest)]
+    blocked = [i for i, (kind, _) in enumerate(parsed) if kind == "DMA_BLOCKED_ZERO_FRAME"]
+    if blocked and blocked != [len(parsed)-1]:
+        raise ValueError("duplicate or nonterminal blocked DMA artifact")
+    return parsed, len(blocked)
+
+
+def verify_service_wire(raw: bytes, inbound: bytes, peer: dict, nonce: str, *,
+                        verified_dma_retirement: bool = False) -> int:
     import hashlib
-    from network_peer import decode_wire, classify_guest, echo_reply, udp
+    from network_peer import decode_wire, echo_reply, udp
     guest, host = decode_wire(raw), decode_wire(inbound)
-    parsed = [classify_guest(frame, first_frame=i == 0) for i,frame in enumerate(guest)]
+    parsed, blocked = classify_service_guest(guest, verified_dma_retirement=verified_dma_retirement)
     if parsed and parsed[0][0] == "STARTUP_MLD_ARTIFACT":
         native = parsed[1:]
     else:
         native = parsed
+    # Never credit the terminal all-zero emulator artifact as native traffic.
+    if blocked:
+        native = native[:-1]
     udp_challenge = b"PHI-NATIVE-UDP04" + nonce.encode()
     icmp_challenge = b"PHI-NATIVE-ICMP4" + nonce.encode()
     if native != [("ARP_REQUEST",b""),("UDP",udp_challenge),("ARP_REPLY",b""),
@@ -160,3 +174,4 @@ def verify_service_wire(raw: bytes, inbound: bytes, peer: dict, nonce: str) -> N
         echo_reply(icmp_challenge,2)
     ]:
         raise ValueError("missing exact UDP and ICMP peer replies")
+    return blocked

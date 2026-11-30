@@ -556,3 +556,27 @@ and absent post-fault storage IRQ/commit evidence. Raw wire and disk
 checks remain mandatory. 64 actual VM cases required. No secondary
 readmission or post-fault NIC traffic yet; no physical/release claim.
 Local Rust/QEMU not executed; exact-head CI required.
+
+### Secondary DMA wire artifact repair (during #70)
+
+Both original native continuity/senses workflows completed the new guest
+with r03_complete, 33 primary interrupts, baseline/final frames 23/23,
+requester 48 VT-d fault reason 6 at IOVA 232456192, unchanged canary,
+one drained fault record and unchanged primary identity/binding. Both
+raw guest captures ended with the exact same 60-byte all-zero Ethernet
+frame (SHA-256 5dcc1b5872dd9ff1c234501f1fefda01f664164e1583c3e1bb3dbea47588ab31).
+The old strict service verifier rejected this QEMU negative DMA-read
+artifact as an invalid source MAC, despite successful guest containment.
+Reuse the existing isolated peer's narrow DMA_BLOCKED_ZERO_FRAME
+classification ONLY in the secondary DMA retirement profile. The
+offline verifier requires the actual serial DMA fault/drain first,
+permits zero or one exact terminal 60-byte all-zero artifact (QEMU
+behavior may vary), retains its raw bytes and peer event digest,
+records its count separately and excludes it from successful traffic.
+Full ARP/UDP/ICMP sequence and 14 host inputs remain mandatory. No
+response to the artifact; wrong size, nonzero, duplicate, nonterminal
+or wrong-profile frames remain rejected. This is not a no-frame-on-wire
+claim, nor physical NIC qualification. Original artifact links:
+https://github.com/MichaelWave369/PhiKernel/actions/runs/46494363285/artifacts/15413777276
+and https://github.com/MichaelWave369/PhiKernel/actions/runs/46494348968/artifacts/15413783060.
+All 64 VM cases remain mandatory at the repaired head.

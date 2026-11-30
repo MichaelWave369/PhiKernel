@@ -239,5 +239,25 @@ class SecondaryDmaRetirementTests(unittest.TestCase):
             verify_secondary_dma_fault([fault],[],*checkpoints)
 
 
+class SecondaryDmaWireArtifactTests(unittest.TestCase):
+    def test_exact_zero_frame_is_negative_and_only_terminal_in_verified_profile(self):
+        from secondary_wire import classify_service_guest
+        from network_peer import STARTUP_MLD
+        # Fixed observed valid guest ARP frame, not VM qualification evidence.
+        arp = bytes.fromhex("ffffffffffff52540036900108060001080006040001525400369001c0000202000000000000c0000201000000000000000000000000000000000000")
+        valid = [STARTUP_MLD, arp]
+        parsed, count = classify_service_guest(valid+[bytes(60)], verified_dma_retirement=True)
+        self.assertEqual([kind for kind,_ in parsed],
+                         ["STARTUP_MLD_ARTIFACT","ARP_REQUEST","DMA_BLOCKED_ZERO_FRAME"])
+        self.assertEqual(count,1)
+        self.assertEqual(classify_service_guest(valid, verified_dma_retirement=True)[1],0)
+        with self.assertRaises(ValueError):
+            classify_service_guest(valid+[bytes(60)])
+        for bad in (valid+[bytes(60),bytes(60)], [STARTUP_MLD,bytes(60),arp],
+                    valid+[bytes(59)], valid+[bytes(61)], valid+[bytes(59)+b"\x01"]):
+            with self.assertRaises(ValueError):
+                classify_service_guest(bad, verified_dma_retirement=True)
+
+
 if __name__ == "__main__":
     unittest.main()
