@@ -16,7 +16,8 @@ def qualify(out: Path, tools: dict, *, grant: bool = False, active: bool = False
     mode = "r03-dual-service" if service else "r03-dual-exchange" if exchange else ("r03-dual-execute" if active else ("r03-dual-grant" if grant else "r03-dual-discovery"))
     manifest = build(out / "dual", mode, True, True)
     records = []
-    for case in (("format",) if active else ("format", "dma-fault")):
+    cases = ("format", "driver-fault", "dma-fault") if service else (("format",) if active else ("format", "dma-fault"))
+    for case in cases:
         receipt = execute(out / "dual", out / (case + "-run"),
                           new_disk(out / (case + ".img")), case, **tools)
         records.append({k: receipt[k] for k in ("case", "status", "nonce", "serial_sha256", "disk_after_sha256")})
@@ -34,6 +35,8 @@ def qualify(out: Path, tools: dict, *, grant: bool = False, active: bool = False
         "secondary_tx_qualified": active,
         "secondary_rx_echo_qualified": exchange,
         "dual_ip_service_qualified": service,
+        "primary_fault_with_live_peer_qualified": service,
+        "secondary_fault_with_live_peer_qualified": False,
         "simultaneous_io_qualified": False,
         "hardware_qualified": False,
         "release_qualified": False,

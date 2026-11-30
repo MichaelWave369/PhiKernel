@@ -166,9 +166,9 @@ def execute(
     service = manifest["mode"] == "r03-dual-service"
     exchange = manifest["mode"] == "r03-dual-exchange"
     active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service")
-    if active_nic and case != "format":
+    if active_nic and case != "format" and not (service and case in ("driver-fault", "dma-fault")):
         raise ValueError("invalid secondary execution case")
-    if dual and (case not in ("format", "dma-fault") or readonly or tpm_state is not None):
+    if dual and ((case not in ("format", "dma-fault") and not (service and case == "driver-fault")) or readonly or tpm_state is not None):
         raise ValueError("invalid combined discovery case")
     disk = disposable(disk)
     if not disk.is_file() or disk.stat().st_size != DISK_BYTES:
