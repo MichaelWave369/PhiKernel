@@ -162,10 +162,13 @@ def execute(
     ):
         raise ValueError("invalid bounded reference input")
     manifest = verify_artifacts(build)
-    dual = manifest["mode"] in ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service")
-    service = manifest["mode"] == "r03-dual-service"
+    dual = manifest["mode"] in ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire")
+    nic_retire = manifest["mode"] == "r03-dual-nic-retire"
+    service = manifest["mode"] in ("r03-dual-service", "r03-dual-nic-retire")
+    if nic_retire and case != "format":
+        raise ValueError("invalid secondary fault case")
     exchange = manifest["mode"] == "r03-dual-exchange"
-    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service")
+    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire")
     if active_nic and case != "format" and not (service and case in ("driver-fault", "dma-fault")):
         raise ValueError("invalid secondary execution case")
     if dual and ((case not in ("format", "dma-fault") and not (service and case == "driver-fault")) or readonly or tpm_state is not None):

@@ -514,3 +514,23 @@ Negative tests reject changed peer identity, frame digest, lost binding
 and incomplete checkpoints. No claim of traffic during the short IRQ
 quarantine itself, secondary-driver fault/restart, physical hardware or
 release qualification. Exact-head CI required; local Rust/QEMU not run.
+
+### Reverse containment: terminal secondary CPU fault candidate (post-#68)
+
+The separate r03-dual-nic-retire format-only profile retains all 62 prior
+VM gates. After real UDP and ICMP traffic, while the filesystem transaction
+is open, the kernel sends a profile-specific control message to the
+authenticated NIC driver. Only kernel-originated messages can trigger its
+intentional ring-3 UD2. The client waits for fault retirement before
+continuing storage. The kernel checks primary identity and actual hardware
+binding before the fault, after secondary reset/IRTE/context removal and
+process/DMA reclamation, and immediately before final primary teardown.
+Secondary zero-restart-budget lifecycle is closed with its fault retained;
+late retired IRQs are bounded and never credited to a live driver.
+Actual primary IRQ progress and commit after fault are mandatory, together
+with existing exact wire, persistent disk, route/permission, socket and
+resource reclamation checks. Tests reject changed primary identity, DMA
+digest, lost binding or absent progress. This is controlled shutdown
+after a CPU fault, not secondary restart, secondary DMA fault, or continued
+networking after NIC failure. 63 mandatory VM cases; exact-head CI required.
+No local Rust/QEMU, physical hardware or release qualification.

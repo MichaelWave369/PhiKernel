@@ -57,6 +57,13 @@ fn exercise_network() {
     u::expect(echo.length == 48 && echo.bytes[..48] == payload, 5403);
     // Leave this socket to be cleaned on process exit along with the file handle.
     u::report(0x4e3, 48, 48);
+    if u::info(27) != 0 {
+        for _ in 0..10000 {
+            if u::info(27) == 2 { break; }
+            u::call(p::YIELD, 0, 0, 0);
+        }
+        u::expect(u::info(27) == 2, 5404);
+    }
 }
 #[no_mangle]
 pub extern "C" fn _start(_role: u64) -> ! {
