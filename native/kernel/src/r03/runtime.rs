@@ -6,7 +6,7 @@ use super::{
 use crate::{emit, fail, io, r02::arch};
 use core::fmt;
 use phikernel_native::mechanisms::{Scheduler, State};
-use phikernel_native_r03::{fs::hash, image_manifest as signed, irq_routes, protocol as p};
+use phikernel_native_r03::{driver_lifecycle, fs::hash, image_manifest as signed, irq_routes, protocol as p};
 const COUNT: usize = 8;
 static mut UPDATE_IMAGE: [u8; 65536] = [0; 65536];
 const DRIVER: &[u8] = include_bytes!(env!("PHI3_DRIVER"));
@@ -112,15 +112,13 @@ pub struct Runtime {
     primary_irq: Option<irq_routes::Route>,
     restart_fence: Option<irq_routes::RestartFence>,
     irq_total: u64,
-    restarts: u64,
-    driver_ready: bool,
+    drivers: driver_lifecycle::Ledger,
     fs_ready: bool,
     fs_readonly: bool,
     fs_cleanup: bool,
     client_done: bool,
     probe_done: bool,
     compute_done: bool,
-    driver_faults: u64,
     idle: arch::Frame,
     idle_fx: arch::Fx,
     baseline: usize,
@@ -187,6 +185,9 @@ impl Runtime {
             .is_some_and(|s| matches!(s.as_slice(), b"stage" | b"cut"));
         let install_cut = install.as_ref().is_some_and(|s| s.as_slice() == b"cut");
         let baseline = memory.allocated();
+        let mut drivers = driver_lifecycle::Ledger::new();
+        drivers.configure(super::device::selected_profile(), u64::from(matches!(case, 6 | 7)))
+            .unwrap_or_else(|_| fail("R03_DRIVER_LIFECYCLE_CONFIG"));
         let mut replies = [Reply::EMPTY; 32];
         for r in &mut replies {
             r.generation = seed;
@@ -205,8 +206,7 @@ impl Runtime {
             primary_irq: None,
             restart_fence: None,
             irq_total: 0,
-            restarts: 0,
-            driver_ready: false,
+            drivers,
             fs_ready: false,
             fs_readonly: super::boot_context::readonly()
                 || crate::MODE == "r03-recovery"
@@ -215,7 +215,6 @@ impl Runtime {
             client_done: false,
             probe_done: false,
             compute_done: false,
-            driver_faults: 0,
             idle: arch::idle_frame(),
             idle_fx: arch::default_fx(),
             baseline,
@@ -229,6 +228,12 @@ impl Runtime {
             installer_ready: false,
             installer_done: !installer,
         }
+    }
+    fn driver(&self) -> &driver_lifecycle::Lifecycle {
+        self.drivers.get(BDF).unwrap_or_else(|_| fail("R03_DRIVER_LIFECYCLE_DENIED"))
+    }
+    fn driver_mut(&mut self) -> &mut driver_lifecycle::Lifecycle {
+        self.drivers.get_mut(BDF).unwrap_or_else(|_| fail("R03_DRIVER_LIFECYCLE_DENIED"))
     }
     fn image(role: usize) -> (&'static [u8], &'static [u8]) {
         match role {
@@ -245,7 +250,7 @@ impl Runtime {
         let (image, raw) = Self::image(role);
         let manifest = signed::authenticate(raw, image, &signed::DEVELOPMENT_ROOT)
             .unwrap_or_else(|_| fail("R03_BOOT_IMAGE_SIGNATURE"));
-        let pid = 100 + role as u64 + if role == 0 { self.restarts * 1000 } else { 0 };
+        let pid = 100 + role as u64 + if role == 0 { self.driver().restarts() * 1000 } else { 0 };
         let uid = match role {
             0 | 1 | 7 => 0,
             2 => 1001,
@@ -326,6 +331,9 @@ impl Runtime {
             self.primary_irq = Some(self.irq_routes.activate(
                 super::device::selected_profile(), pid, self.device.generation,
             ).unwrap_or_else(|_| fail("R03_IRQ_ROUTE_ADMISSION")));
+            let generation = self.device.generation;
+            self.driver_mut().admit(super::device::selected_profile(), pid, generation)
+                .unwrap_or_else(|_| fail("R03_DRIVER_LIFECYCLE_ADMISSION"));
         }
         self.scheduler
             .admit(role)
@@ -477,6 +485,8 @@ impl Runtime {
                 {
                     fail("R03_IRQ_ROUTE_IDENTITY");
                 }
+                self.driver_mut().interrupt(route.owner, route.generation)
+                    .unwrap_or_else(|_| fail("R03_DRIVER_LIFECYCLE_IRQ"));
                 self.irq_total = self.irq_total.checked_add(1)
                     .unwrap_or_else(|| fail("R03_IRQ_COUNT_OVERFLOW"));
                 emit(
@@ -522,8 +532,7 @@ impl Runtime {
             vector => {
                 let i = previous.unwrap_or_else(|| fail("R03_SUPERVISOR_FAULT"));
                 emit("r03_user_fault",format_args!(",\"slot\":{},\"pid\":{},\"vector\":{},\"error\":{},\"address\":{},\"rip\":{},\"cs\":{},\"root\":{}",i,self.tasks[i].pid,vector,f.error,address,f.rip,f.cs,root));
-                if i == 0 && self.case == 6 && self.restarts == 0 && vector == 6 {
-                    self.driver_faults += 1;
+                if i == 0 && self.case == 6 && self.driver().restarts() == 0 && vector == 6 {
                     self.finish(i, true, "DRIVER_INJECTED_FAULT");
                     self.restart();
                 } else if i == 6 && vector == 13 && f.error == 0 {
@@ -555,11 +564,10 @@ impl Runtime {
                 || at != self.device_forbidden()
                 || !self.device.canary_ok()
                 || self.case != 7
-                || self.restarts != 0
+                || self.driver().restarts() != 0
             {
                 fail("R03_UNEXPECTED_DMA_FAULT");
             }
-            self.driver_faults += 1;
             self.finish(0, true, "DMA_FAULT");
             let drained = self.iommu.drain_retired_fault((sid, at, reason));
             if !self.device.canary_ok() {
@@ -660,7 +668,8 @@ impl Runtime {
             p::DEVICE => {
                 if a == 0 || a != self.tasks[i].device_cap {
                     result = p::BAD_HANDLE;
-                } else if i != 0 || !self.device.live {
+                } else if i != 0 || !self.device.live
+                    || !self.driver().active(self.tasks[i].pid, self.device.generation) {
                     result = p::PERMISSION;
                 } else if c != core::mem::size_of::<p::DeviceInfo>() as u64 {
                     result = p::INVALID;
@@ -679,7 +688,7 @@ impl Runtime {
                         dma_bytes: p::DMA_PAGES as u64 * 4096,
                         capability: a,
                         forbidden_iova: 0,
-                        inject: if self.restarts == 0 {
+                        inject: if self.driver().restarts() == 0 {
                             if self.case == 6 {
                                 1
                             } else if self.case == 7 {
@@ -707,7 +716,8 @@ impl Runtime {
             p::IRQ_WAIT => {
                 if a == 0 || a != self.tasks[i].device_cap {
                     result = p::BAD_HANDLE;
-                } else if i != 0 || !self.device.live {
+                } else if i != 0 || !self.device.live
+                    || !self.driver().active(self.tasks[i].pid, self.device.generation) {
                     result = p::PERMISSION;
                 } else if network() && b != 0 && b > self.scheduler.ticks.saturating_add(1000) {
                     result = p::INVALID;
@@ -801,7 +811,7 @@ impl Runtime {
                     2 => self.tasks[i].pid as i64,
                     3 => self.tasks[i].uid as i64,
                     4 => self.device.generation as i64,
-                    5 => self.driver_ready as i64,
+                    5 => self.driver().ready() as i64,
                     6 => self.tasks[1].pid as i64,
                     7 => self.tasks[0].pid as i64,
                     8 => self.fs_ready as i64,
@@ -831,14 +841,10 @@ impl Runtime {
             p::REPORT => {
                 emit("r03_user_report",format_args!(",\"slot\":{},\"pid\":{},\"code\":{},\"a\":{},\"b\":{},\"cs\":27,\"root\":{},\"tick\":{}",i,self.tasks[i].pid,a,b,c,self.tasks[i].space.root,self.scheduler.ticks));
                 self.tasks[i].reports += 1;
-                if a == 0x302 && i == 0 {
-                    if self.irq_total == 0 {
-                        fail("R03_NO_REAL_DEVICE_INTERRUPT");
-                    }
-                    self.driver_ready = true;
-                }
-                if network() && a == 0x402 && i == 0 {
-                    self.driver_ready = true;
+                if i == 0 && ((a == 0x302 && !network()) || (a == 0x402 && network())) {
+                    let pid = self.tasks[i].pid;
+                    self.driver_mut().mark_ready(pid, b)
+                        .unwrap_or_else(|_| fail("R03_DRIVER_LIFECYCLE_READY"));
                 }
                 if network() && a == 0x420 && i == 1 {
                     self.fs_ready = true;
@@ -1194,7 +1200,7 @@ impl Runtime {
             if self.tasks[i].rights & required == 0 {
                 return p::PERMISSION;
             }
-            if !self.driver_ready {
+            if !self.driver().ready() {
                 return p::AGAIN;
             }
             return self.route(i, 0) as i64;
@@ -1380,7 +1386,6 @@ impl Runtime {
         let pid = self.tasks[i].pid;
         if i == 0 {
             self.device.revoke(&mut self.memory, &mut self.iommu);
-            self.driver_ready = false;
             let route = self.primary_irq.take()
                 .unwrap_or_else(|| fail("R03_IRQ_ROUTE_INACTIVE"));
             if route.owner != pid || route.generation != self.device.generation {
@@ -1388,6 +1393,9 @@ impl Runtime {
             }
             self.irq_routes.retire(route)
                 .unwrap_or_else(|_| fail("R03_IRQ_ROUTE_RETIRE"));
+            self.driver_mut().retire(pid, route.generation, fault)
+                .unwrap_or_else(|_| fail("R03_DRIVER_LIFECYCLE_RETIRE"));
+            self.tasks[i].device_cap = 0;
         }
         self.scheduler
             .cancel(i, fault)
@@ -1449,7 +1457,7 @@ impl Runtime {
         }
     }
     fn restart(&mut self) {
-        if self.restarts != 0 || !matches!(self.case, 6 | 7)
+        if !self.driver().can_restart() || !matches!(self.case, 6 | 7)
             || self.restart_fence.is_some() || self.device.live || self.primary_irq.is_some()
         {
             fail("R03_RESTART_NOT_AUTHORIZED");
@@ -1476,7 +1484,8 @@ impl Runtime {
         self.retired_cpu += self.scheduler.cpu[0];
         self.scheduler.cpu[0] = 0;
         self.scheduler.blocked[0] = 0;
-        self.restarts += 1;
+        self.driver_mut().authorize_restart()
+            .unwrap_or_else(|_| fail("R03_DRIVER_LIFECYCLE_RESTART"));
         self.scheduler.states[0] = State::Empty;
         self.admit(0);
         emit("r03_driver_restart",format_args!(",\"generation\":{},\"fresh_pid\":{},\"preauthorized_budget\":1,\"old_grants_restored\":false",self.device.generation,self.tasks[0].pid));
@@ -1496,9 +1505,9 @@ impl Runtime {
         }
         if self.memory.allocated() != self.baseline
             || self.primary_irq.is_some() || !self.irq_routes.empty()
-            || self.restart_fence.is_some()
+            || self.restart_fence.is_some() || !self.drivers.closed()
             || self.replies.iter().any(|r| r.live)
-            || (matches!(self.case, 6 | 7) && (self.restarts != 1 || self.driver_faults != 1))
+            || (matches!(self.case, 6 | 7) && (self.driver().restarts() != 1 || self.driver().faults() != 1))
         {
             fail("R03_RESOURCE_LEAK");
         }
@@ -1507,7 +1516,7 @@ impl Runtime {
             fail("R03_CPU_ACCOUNTING");
         }
         emit("r03_accounting",format_args!(",\"cpu_ticks\":{},\"idle_ticks\":{},\"total_ticks\":{},\"max_ready_wait\":{},\"starvation_bound\":8",cpu_total,self.scheduler.idle_ticks,self.scheduler.ticks,self.scheduler.max_ready_wait));
-        emit("r03_complete",format_args!(",\"case\":{},\"ticks\":{},\"device_irqs\":{},\"driver_restarts\":{},\"driver_faults\":{},\"baseline_frames\":{},\"final_frames\":{},\"kernel_canary_preserved\":true,\"hardware_qualified\":false,\"release_qualified\":false",self.case,self.scheduler.ticks,self.irq_total,self.restarts,self.driver_faults,self.baseline,self.memory.allocated()));
+        emit("r03_complete",format_args!(",\"case\":{},\"ticks\":{},\"device_irqs\":{},\"driver_restarts\":{},\"driver_faults\":{},\"baseline_frames\":{},\"final_frames\":{},\"kernel_canary_preserved\":true,\"hardware_qualified\":false,\"release_qualified\":false",self.case,self.scheduler.ticks,self.irq_total,self.driver().restarts(),self.driver().faults(),self.baseline,self.memory.allocated()));
         io::exit(0x10)
     }
 }

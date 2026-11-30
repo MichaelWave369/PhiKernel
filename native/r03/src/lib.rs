@@ -3,6 +3,7 @@
 
 pub mod boot_contract;
 pub mod dma_domains;
+pub mod driver_lifecycle;
 pub mod elf;
 pub mod fs;
 pub mod image_manifest;
