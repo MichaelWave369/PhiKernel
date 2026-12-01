@@ -63,10 +63,7 @@ restart cases. Original Phase 06 acceptance is met in the declared QEMU
 reference. The preservation registry remains separate from operational
 compatibility. Arbitrary PCIe bridges/devices, physical hardware, IOMMU-free
 isolation, production keys and release readiness are unqualified under #34.
-Phase 07 remains open; next gate is a native framebuffer witness after
-ExitBootServices and owned CR3, with a fresh challenge and independent
-screenshot verification. The separate candidate adds case 67; not yet
-qualified. No desktop, general GPU, input or compositor claim.
+Phase 07 remains open. #73 exact head `56aeb2a7011d91116130c04b5f21fe67bf080de5` merged as `c0f2440cb673f44a337361e2e664d03138206e83`; native PR run 46548421482 and main run 46552888671 passed all 67 cases. Main artifact 15442605706 contains actual 1280x800 screen SHA256 `3f435118f24c2116d4d85d4eb28ede22c7f36b774786d75922ca3b7ad9de281d`, post-firmware and owned CR3. Next separate candidate adds case 68: isolated ring-3 drawing command, actual direct framebuffer denial and independent screenshot. No desktop, general GPU, input or compositor claim.
 
 <details>
 <summary>Historical pre-reconciliation phase register (preserved)</summary>

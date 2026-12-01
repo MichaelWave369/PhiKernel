@@ -144,6 +144,17 @@ impl Memory {
             }
         }
     }
+    pub fn display_aperture(&mut self, layout: phikernel_native::framebuffer::Layout) {
+        if !layout.valid() || crate::MODE != "r04-display-service" { fail("R04_DISPLAY_APERTURE"); }
+        for address in (layout.base..layout.base+phikernel_native::framebuffer::APERTURE).step_by(1<<21) {
+            unsafe {
+                let pd=get(self.pdpt,(address>>30) as usize)&ADDR;
+                let index=((address>>21)&511) as usize;
+                if get(pd,index) != (address|P|W|HUGE|NX) { fail("R04_DISPLAY_MAPPING"); }
+                put(pd,index,address|P|W|HUGE|NX|(1<<3)|(1<<4));
+            }
+        }
+    }
     pub fn map_kernel(&mut self, address: u64, physical: u64, flags: u64) {
         if address >= 1 << 32 || address & 4095 != 0 || physical & 4095 != 0 {
             fail("R02_MAP_RANGE");
