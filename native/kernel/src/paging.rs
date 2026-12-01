@@ -155,7 +155,7 @@ pub fn probe(map: MemoryMap<'_>, framebuffer_base: Option<u64>) {
                     pd,
                     i,
                     (gigabyte as u64 * (1 << 30) + i as u64 * (1 << 21))
-                        | if framebuffer_base.is_some_and(|base| { let addr = gigabyte as u64 * (1 << 30) + i as u64 * (1 << 21); addr >= base && addr < base + 16 * 1024 * 1024 }) { (1 << 3) | (1 << 4) } else { 0 }
+                        | if framebuffer_base.is_some_and(|base| { let addr = gigabyte as u64 * (1 << 30) + i as u64 * (1 << 21); addr >= base && addr < base + 16 * 1024 * 1024 }) || (crate::MODE == "r04-keyboard-irq" && matches!(gigabyte as u64 * (1 << 30) + i as u64 * (1 << 21), 0xfec00000 | 0xfee00000)) { (1 << 3) | (1 << 4) } else { 0 }
                         | PRESENT
                         | WRITE
                         | HUGE
