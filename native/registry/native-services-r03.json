@@ -3,7 +3,7 @@
   "scope": "ORIGINAL_NATIVE_REFERENCE_IMPLEMENTATION",
   "preservation_registry": "legacy-hardware.json",
   "archived_driver_statuses_changed": false,
-  "candidate_status": "IMPLEMENTED_AWAITING_EXACT_HEAD_CI",
+  "candidate_status": "EMULATION_VERIFIED_BOUNDED_REFERENCE",
   "service": "ring-3 modern VirtIO block",
   "hardware_ids": [
     "1af4:1042"
@@ -22,9 +22,36 @@
   ],
   "independent_virtual_compatibility": {
     "local_qemu_version": "10.0.13",
-    "ci_runner": "Ubuntu 24.04 QEMU 8.2, pending exact-head result"
+    "ci_runner": "Ubuntu 24.04 QEMU 8.2.2; exact-head and main native CI passed"
   },
   "physical_hardware_qualified": false,
   "general_device_support": false,
-  "release_qualified": false
+  "release_qualified": false,
+  "secondary_service": {
+    "service": "ring-3 modern VirtIO network",
+    "hardware_ids": [
+      "1af4:1041"
+    ],
+    "reference_bdf": 48,
+    "independent_mmio_dma_irq": true,
+    "scope": "two directly attached QEMU PCI functions; separate signed services and requester domains"
+  },
+  "recovery_qualification": {
+    "status": "EMULATION_VERIFIED",
+    "native_vm_cases": 66,
+    "implementation_head": "2d7a00d0195d1625df69850fceab29234607dcc9",
+    "merged_commit": "1e094788b36a598f9bbc1965442af993587af1e6",
+    "native_pr_run": 46539570486,
+    "native_main_run": 46542224167,
+    "main_artifact": 15438425062,
+    "source_sha256": "5add683e6a87f3ca50ba567401dafe02de8557c3c55af75e597419771cc0cdb7",
+    "image_sha256": "90b0cf9a4119c5f9c5185e24e406c89f8d64a55096257187fb3c7e76c9f7becb",
+    "serial_sha256": "b4957b6974f539b42bc8051b867d62a664c51caff1b997d677dd2bbddc4cb903",
+    "primary_cpu_restart": true,
+    "primary_dma_restart": true,
+    "secondary_cpu_restart": true,
+    "secondary_dma_restart": true,
+    "healthy_peer_preserved": true,
+    "limitations": "Single vCPU, QEMU reference, development signing root; no arbitrary hardware or traffic during quarantine."
+  }
 }

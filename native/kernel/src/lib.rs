@@ -5,3 +5,5 @@ pub mod memory;
 pub mod mechanisms;
 pub mod journal;
 pub mod uefi;
+
+pub mod framebuffer;

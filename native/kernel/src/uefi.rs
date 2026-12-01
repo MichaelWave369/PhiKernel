@@ -20,6 +20,16 @@ pub type Handle = *mut c_void;
 pub type GetMemoryMap =
     unsafe extern "efiapi" fn(*mut usize, *mut c_void, *mut usize, *mut usize, *mut u32) -> usize;
 pub type ExitBootServices = unsafe extern "efiapi" fn(Handle, usize) -> usize;
+pub type LocateProtocol = unsafe extern "efiapi" fn(*const Guid, *const c_void, *mut *mut c_void) -> usize;
+#[repr(C)]
+pub struct Guid { pub a: u32, pub b: u16, pub c: u16, pub d: [u8; 8] }
+pub const GOP_GUID: Guid = Guid { a: 0x9042a9de, b: 0x23dc, c: 0x4a38, d: [0x96,0xfb,0x7a,0xde,0xd0,0x80,0x51,0x6a] };
+#[repr(C)]
+pub struct Gop { pub query_mode: usize, pub set_mode: usize, pub blt: usize, pub mode: *const GopMode }
+#[repr(C)]
+pub struct GopMode { pub max_mode: u32, pub mode: u32, pub info: *const GopInfo, pub size_of_info: usize, pub framebuffer_base: u64, pub framebuffer_size: usize }
+#[repr(C)]
+pub struct GopInfo { pub version: u32, pub width: u32, pub height: u32, pub pixel_format: u32, pub pixel_mask: [u32;4], pub stride: u32 }
 
 #[repr(C)]
 pub struct BootServices {
@@ -28,6 +38,8 @@ pub struct BootServices {
     pub get_memory_map: GetMemoryMap,
     pub before_exit: [usize; 21],
     pub exit_boot_services: ExitBootServices,
+    pub before_locate_protocol: [usize; 10],
+    pub locate_protocol: LocateProtocol,
 }
 
 #[repr(C)]
@@ -56,5 +68,8 @@ mod tests {
         assert_eq!(core::mem::offset_of!(SystemTable, boot_services), 96);
         assert_eq!(core::mem::offset_of!(BootServices, get_memory_map), 56);
         assert_eq!(core::mem::offset_of!(BootServices, exit_boot_services), 232);
+        assert_eq!(core::mem::offset_of!(BootServices, locate_protocol), 320);
+        assert_eq!(core::mem::offset_of!(GopMode, framebuffer_base), 24);
+        assert_eq!(core::mem::size_of::<GopInfo>(), 36);
     }
 }

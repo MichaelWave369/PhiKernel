@@ -16,8 +16,8 @@ Successful execution never implies merge authority.
 
 ## Reconciled phase register — 2026-11-30
 
-The operator approved issue reconciliation. Five bounded reference milestones
-(#33, #35–#38) are closed as completed; #34 and #39–#42 remain open.
+The operator approved issue reconciliation. Six bounded reference milestones
+(#33, #35–#39) are complete; #34 and #40–#42 remain open. See the SENSES closure checkpoint below.
 The controlling nine-phase specification and historic checkpoints are unchanged.
 
 | Phase / issue | Verified reference scope | Remaining gate |
@@ -27,7 +27,7 @@ The controlling nine-phase specification and historic checkpoints are unchanged.
 | 03 TIME — #36 CLOSED | xAPIC ticks, preemption, independent GPR/FP/SIMD contexts, lifecycle, interruptible waits, fairness, watchdog/stalled-task handling; #44 | SMP, calibrated wall time and preemptible kernel requests |
 | 04 BOUNDARIES — #37 CLOSED | Actual ring-3 syscall denials, owner/generation/expiry handles, revocation, IPC/shared mappings, service discovery and cleanup; #44/#46 | General process API, POSIX, arbitrary programs (#41) |
 | 05 CONTINUITY — #38 CLOSED | Native filesystem and permissions, persistent restart, interrupted writes/corruption, signed application and kernel updates, TPM floor, authorized rollback and independent recovery; #46/#48 | Repeated general updates, production keys, firmware/Secure Boot, encryption, general recovery tools (#34) |
-| 06 SENSES — #39 OPEN | Signed isolated block/NIC drivers, independent MMIO/DMA/interrupt domains, individual CPU/DMA fault recovery, multiple active devices and legacy preservation registry; #46–#66 | Active cross-device fault containment/restart with peer continuing workload, broad hardware compatibility |
+| 06 SENSES — #39 CLOSED | Signed isolated block/NIC drivers, independent MMIO/DMA/interrupt domains, bidirectional CPU/DMA fault containment and authenticated restart with peer progress, legacy preservation registry; #46–#72 | Broader PCIe/physical device qualification remains under #34 |
 | 07 CONNECTION — #40 OPEN | Ethernet/ARP/static IPv4/UDP/ICMP/loopback, bounded sockets, real wire capture, signed network service with filesystem transaction overlap; #50/#51/#66 | TCP/DNS/DHCP/IPv6, broader sockets/firewall, visible framebuffer/input/compositor/audio |
 | 08 INTEROPERABILITY — #41 OPEN | Signed bounded static ELF64 and isolated native programs, reviewed portable continuity interfaces; #46/#48 | Actual portable language/WASM runtime, syscall/format compatibility matrix, POSIX/C/runtime research |
 | 09 SOVEREIGNTY — #42 OPEN | Native prerequisites advanced; Linux fallback and authority-NONE observation preserved | Native PhiOS session, desktop/app environment and bounded separately licensed local model execution, restart/offline/recovery/shutdown |
@@ -53,11 +53,20 @@ kernel continuity + 4 network + 2 dual-discovery/staging + 2 dual-grant
 exact-head native workflows passed the full set. This is emulation evidence
 only; hardware/release flags remain false.
 
-Next executable objective: active cross-device recovery under #39/#40.
-Preserve the already-qualified dual service while proving independent driver
-fault, revocation and recovery with peer progress. Then extend remaining
-network protocols and visible native display/input. No physical installation,
-automatic merge, production release or Defense Factory.
+### SENSES closure checkpoint
+
+[#72](https://github.com/MichaelWave369/PhiKernel/pull/72), tested head `2d7a00d0195d1625df69850fceab29234607dcc9`, merged main `1e094788b36a598f9bbc1965442af993587af1e6`: [PR native](https://github.com/MichaelWave369/PhiKernel/actions/runs/46539570486), [push native](https://github.com/MichaelWave369/PhiKernel/actions/runs/46539559448), [main native](https://github.com/MichaelWave369/PhiKernel/actions/runs/46542224167) and [main Python](https://github.com/MichaelWave369/PhiKernel/actions/runs/46542224005) passed. Main artifact [15438425062](https://github.com/MichaelWave369/PhiKernel/actions/runs/46542224167/artifacts/15438425062) inspected: source SHA256 `5add683e6a87f3ca50ba567401dafe02de8557c3c55af75e597419771cc0cdb7`, image SHA256 `90b0cf9a4119c5f9c5185e24e406c89f8d64a55096257187fb3c7e76c9f7becb`, serial SHA256 `b4957b6974f539b42bc8051b867d62a664c51caff1b997d677dd2bbddc4cb903`, QEMU 8.2.2, OVMF code SHA256 `ad23261d43116abc3747d59a7837fbf578c9586a8993f4eeba064cd07eccb083`. Actual requester-48 fault and one drained record, quiet vector 66, PID1108 generation 2, same primary identity/DMA digest, IRQ 13→33, frames 23→23, native exit 33; real wire/disk verifier passed.
+
+All 66 real VM cases passed: the 60 previously recorded plus two primary
+fault cases, two secondary terminal fault cases, and two secondary
+restart cases. Original Phase 06 acceptance is met in the declared QEMU
+reference. The preservation registry remains separate from operational
+compatibility. Arbitrary PCIe bridges/devices, physical hardware, IOMMU-free
+isolation, production keys and release readiness are unqualified under #34.
+Phase 07 remains open; next gate is a native framebuffer witness after
+ExitBootServices and owned CR3, with a fresh challenge and independent
+screenshot verification. The separate candidate adds case 67; not yet
+qualified. No desktop, general GPU, input or compositor claim.
 
 <details>
 <summary>Historical pre-reconciliation phase register (preserved)</summary>
