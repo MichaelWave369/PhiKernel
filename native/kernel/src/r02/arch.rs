@@ -239,6 +239,7 @@ phi2_trap_common:
     PHI2_VECTOR phi2_simd, 19, 0
     PHI2_VECTOR phi2_control, 21, 1
     PHI2_VECTOR phi2_timer, 32, 0
+    PHI2_VECTOR phi2_keyboard, 49, 0
     PHI2_VECTOR phi3_storage_irq, 65, 0
     PHI2_VECTOR phi3_network_irq, 66, 0
     PHI2_VECTOR phi3_input_irq, 67, 0
@@ -312,6 +313,7 @@ extern "efiapi" {
     fn phi2_simd();
     fn phi2_control();
     fn phi2_timer();
+    fn phi2_keyboard();
     fn phi2_syscall();
     fn phi2_default();
     fn phi2_spurious();
@@ -445,6 +447,7 @@ pub fn setup() {
         for (vector, handler) in handlers {
             idt.add(vector).write(Gate::new(handler as usize, vector));
         }
+        if crate::MODE=="r04-input-client" {idt.add(49).write(Gate::new(phi2_keyboard as *const () as usize,49));}
         idt.add(255)
             .write(Gate::new(phi2_spurious as *const () as usize, 255));
         asm!("lidt [{}]", in(reg) &Descriptor { limit: 4095, base: idt as u64 }, options(nostack));
@@ -572,7 +575,7 @@ pub fn start_timer() {
         write(0xf0, 0x1ff);
         write(0x3e0, 3);
         write(0x320, (1 << 17) | 32);
-        write(0x380, 100_000);
+        write(0x380, if crate::MODE=="r04-input-client" {1_000_000} else {100_000});
     }
 }
 pub fn timer_eoi() {

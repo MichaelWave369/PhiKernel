@@ -145,8 +145,8 @@ impl Memory {
         }
     }
     pub fn display_aperture(&mut self, layout: phikernel_native::framebuffer::Layout) {
-        if !layout.valid() || crate::MODE != "r04-display-service" { fail("R04_DISPLAY_APERTURE"); }
-        for address in (layout.base..layout.base+phikernel_native::framebuffer::APERTURE).step_by(1<<21) {
+        if !layout.valid() || !matches!(crate::MODE,"r04-display-service" | "r04-input-client") { fail("R04_DISPLAY_APERTURE"); }
+        for address in (layout.base..layout.base+phikernel_native::framebuffer::APERTURE).step_by(1<<21).chain([0xfec00000u64,0xfee00000].into_iter().filter(|_|crate::MODE=="r04-input-client")) {
             unsafe {
                 let pd=get(self.pdpt,(address>>30) as usize)&ADDR;
                 let index=((address>>21)&511) as usize;

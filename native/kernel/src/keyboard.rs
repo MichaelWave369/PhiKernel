@@ -32,7 +32,7 @@ fn initialize(deadline:u64) {
     command(0x20,deadline);
     if receive(deadline)&0x73!=0x60 {fail("R04_KBD_CONFIG");}
 }
-fn paint_digit(l:Layout,index:u32,digit:u8) {
+pub(crate) fn paint_digit(l:Layout,index:u32,digit:u8) {
     let x0=160+index*32;
     for y in 0..40 {for x in 0..24 {
         let color=if glyph_pixel(digit,x/8,y/8){0xe8ad55}else{0x10202d};
@@ -81,4 +81,37 @@ pub fn run(l:Layout,nonce:&[u8])->! {
     arch::input_clock_stop();
     emit("keyboard_complete",format_args!(",\"count\":6,\"elapsed_ticks\":{},\"controller_disabled\":true",elapsed));
     display::ready(l)
+}
+
+// In the ring-3 profile the R0.2 trap stack owns interrupts. Controller
+// setup/teardown are bounded synchronous transactions with IF clear.
+fn client_wait(mask:u8,want:u8)->u8 {
+    for _ in 0..100000 {let s=status();if s&mask==want{return s;}core::hint::spin_loop();}
+    fail("R04_INPUT_CONTROLLER_TIMEOUT")
+}
+fn client_command(value:u8){client_wait(2,0);unsafe{io::out8(0x64,value);}}
+fn client_data(value:u8){client_wait(2,0);unsafe{io::out8(0x60,value);}}
+fn client_receive()->u8 {
+    if client_wait(1,1)&0xe0!=0{fail("R04_INPUT_CONTROLLER_STATUS");}
+    unsafe{io::in8(0x60)}
+}
+fn client_ack(value:u8){client_data(value);if client_receive()!=0xfa{fail("R04_INPUT_CONTROLLER_ACK");}}
+pub fn client_start(){
+    if crate::MODE!="r04-input-client"{fail("R04_INPUT_MODE");}
+    client_command(0xad);client_command(0xa7);
+    for _ in 0..32 {if status()&1==0{break;}unsafe{io::in8(0x60);}}
+    if status()&1!=0{fail("R04_INPUT_FLUSH");}
+    client_command(0x60);client_data(0x60);client_command(0xae);
+    client_ack(0xf5);client_ack(0xf0);client_ack(2);client_ack(0xf4);
+    client_command(0x20);
+    if client_receive()&0x73!=0x60{fail("R04_INPUT_CONFIG");}
+    arch::keyboard_client_apic();arch::keyboard_irq_start();
+    client_command(0x60);client_data(0x61);
+}
+pub fn client_stop(){
+    arch::keyboard_irq_mask();
+    client_command(0x60);client_data(0x60);
+    client_ack(0xf5);client_command(0xad);client_command(0x20);
+    if client_receive()&0x73!=0x70{fail("R04_INPUT_DISABLE");}
+    arch::keyboard_irq_retired();
 }
