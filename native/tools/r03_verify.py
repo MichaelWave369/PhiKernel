@@ -155,6 +155,14 @@ def verify_nic_recovery_wait(blocks: list[dict], wakes: list[dict], requested: d
             "secondary recovery wait missing, premature, or expired")
 
 
+def verify_dma_restart_fence(drain: dict, checkpoint: dict, quiet: dict,
+                             retired_irqs: list[dict]) -> None:
+    # DMA records must be cleared before the new vector-66 quiet window.
+    require(drain["seq"] < checkpoint["seq"] < quiet["seq"]
+            and all(checkpoint["seq"] < e["seq"] < quiet["seq"] for e in retired_irqs),
+            "secondary DMA retirement not completed before restart fence")
+
+
 def verify_nic_restart_receipts(quiet: dict, restart: dict, drained: list[dict]) -> None:
     require((quiet["vector"],quiet["generation"]) == (66,1)
             and 1 <= quiet["quiet_ticks"] <= quiet["tick"] - quiet["start_tick"] <= 16
@@ -271,7 +279,7 @@ def verify(
     if dual_discovery:
         require(not network_profile and boot_profile is None and (case in ("format", "dma-fault") or (manifest["mode"] == "r03-dual-service" and case == "driver-fault")) and require_qi,
                 "invalid dual discovery profile")
-        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
+        modes = ("r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart")
     require(
         case in case_numbers and manifest["mode"] in modes,
         "wrong reference case",
@@ -383,12 +391,12 @@ def verify(
         "wrong isolated device",
     )
     exchange = manifest["mode"] == "r03-dual-exchange"
-    nic_restart = manifest["mode"] == "r03-dual-nic-restart"
-    nic_dma_retire = manifest["mode"] == "r03-dual-nic-dma-retire"
-    nic_retire = manifest["mode"] in ("r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
-    service = manifest["mode"] in ("r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
+    nic_restart = manifest["mode"] in ("r03-dual-nic-restart", "r03-dual-nic-dma-restart")
+    nic_dma_retire = manifest["mode"] in ("r03-dual-nic-dma-retire", "r03-dual-nic-dma-restart")
+    nic_retire = manifest["mode"] in ("r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart")
+    service = manifest["mode"] in ("r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart")
     require(not nic_retire or case == "format", "wrong secondary fault case")
-    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart")
+    active_nic = manifest["mode"] in ("r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart")
     live_fault = service and case in ("driver-fault", "dma-fault")
     require(not active_nic or case == "format" or live_fault, "wrong secondary execution case")
     secondary = by_name.get("r04_secondary_denied", [])
@@ -623,6 +631,8 @@ def verify(
             requested, recovered = report(2,0x4e4), report(9,0x4e5)
             denial = by_name.get("r03_syscall_denied", [])
             verify_nic_restart_receipts(quiet,restart,retired_nic_irqs)
+            if nic_dma_retire:
+                verify_dma_restart_fence(dma_drains[0], after, quiet, retired_nic_irqs)
             verify_nic_recovery_wait(by_name.get("r03_block", []), by_name.get("r03_wake", []),
                                      requested,recovered,completions[0])
             require((requested["a"],requested["b"],recovered["a"],recovered["b"]) == (1,0,2,1)

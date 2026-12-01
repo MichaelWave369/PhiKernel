@@ -647,3 +647,31 @@ Artifacts:
 https://github.com/MichaelWave369/PhiKernel/actions/runs/46531464823/artifacts/15433236084
 and https://github.com/MichaelWave369/PhiKernel/actions/runs/46531458315/artifacts/15433306442.
 Fresh exact-head CI required for all 65 gates; local Rust/QEMU not run.
+
+### Secondary DMA fault readmission candidate (post-#71)
+
+#71 exact tested head 9250f4c6bb9dfe220a7bac6c555975e3f2ef67e3
+passed all 65 required VM cases (native PR run 46534264657, push run
+46534255254); merged main 4d503a8c9d74f480758135f6aa9b1f6b8ff4de36
+passed native run 46536437356 and Python run 46536437942.
+The new separate format-only r03-dual-nic-dma-restart profile adds the
+66th mandatory VM gate. The generation-one NIC initializes and serves
+device info, then receives the kernel-origin DMA fault control while
+the storage transaction is open. The actual requester-48 fault at the
+unmapped test canary is mandatory; the canary remains intact. Retire
+generation one, reclaim process and DMA ownership, drain exact matching
+fault records, and only then establish the bounded vector-66 quiet
+fence. Authenticated PID1108/generation-two readmission and unchanged
+service identities are required. Generation two is not given the
+test-canary address. Both stale route and device handle denials,
+scheduler block/wake, post-restart real UDP/ICMP and disk commit,
+full teardown and memory accounting remain mandatory.
+The separately verified wire profile permits zero or one exact
+60-byte zero-filled QEMU denied-DMA artifact only before the first
+valid ARP and after optional startup MLD. No reply and no native
+traffic credit for this negative artifact. Keep terminal retirement
+artifact placement unchanged. Negative tests reject wrong positions,
+nonzero or duplicate frames and incorrect drain ordering. All prior
+65 VM cases preserved. Exact-head CI required; local Rust/QEMU not
+executed. No physical or release qualification or traffic during
+quarantine claim.
