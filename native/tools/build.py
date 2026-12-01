@@ -123,7 +123,7 @@ def build(out: Path, mode: str, reproducible: bool, require_clean: bool = False)
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=NATIVE / "out/normal")
-    parser.add_argument("--mode", choices=["r04-input-client", "r04-keyboard-irq", "r04-keyboard", "r04-display-service", "r04-framebuffer", "normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery", "r03-network", "r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart"], default="normal")
+    parser.add_argument("--mode", choices=["r04-pointer", "r04-input-client", "r04-keyboard-irq", "r04-keyboard", "r04-display-service", "r04-framebuffer", "normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery", "r03-network", "r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart"], default="normal")
     parser.add_argument("--check-reproducible", action="store_true")
     parser.add_argument("--require-clean", action="store_true")
     args = parser.parse_args()

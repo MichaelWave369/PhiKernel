@@ -75,6 +75,11 @@ jobs:
           python3 native/tools/framebuffer_suite.py --input-client --out native/out/ci-input-client \
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+      - name: Execute native mouse movement click and independently verify pointer screenshots
+        run: |
+          python3 native/tools/framebuffer_suite.py --pointer --out native/out/ci-pointer \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
       - name: Preserve research image and execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -133,6 +138,13 @@ jobs:
             native/out/ci-input-client/**/*.ppm
             native/out/ci-input-client/**/BOOTX64.EFI
             native/out/ci-input-client/**/phikernel.img
+            native/out/ci-pointer/**/*.json
+            native/out/ci-pointer/**/*.log
+            native/out/ci-pointer/**/qemu.stdout
+            native/out/ci-pointer/**/qemu.stderr
+            native/out/ci-pointer/**/*.ppm
+            native/out/ci-pointer/**/BOOTX64.EFI
+            native/out/ci-pointer/**/phikernel.img
 
   continuity-senses-reference:
     runs-on: ubuntu-24.04
