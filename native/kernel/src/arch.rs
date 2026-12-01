@@ -340,3 +340,25 @@ pub fn timer_probe() {
         ),
     );
 }
+
+/** Reuse the already-qualified owned xAPIC timer for bounded input waits. */
+pub fn input_clock_start() -> u64 {
+    if crate::MODE != "r04-keyboard" || APIC_BASE.load(Ordering::SeqCst) != 0xfee00000 {
+        fail("R04_INPUT_CLOCK");
+    }
+    unsafe {
+        (0xfee00320 as *mut u32).write_volatile((1<<17)|32);
+        (0xfee00380 as *mut u32).write_volatile(1_000_000);
+    }
+    TICKS.load(Ordering::SeqCst)
+}
+pub fn input_clock_now() -> u64 { TICKS.load(Ordering::SeqCst) }
+pub fn input_clock_wait() {
+    unsafe { asm!("sti","hlt","cli",options(nostack)); }
+}
+pub fn input_clock_stop() {
+    unsafe {
+        (0xfee00320 as *mut u32).write_volatile(1<<16);
+        (0xfee00380 as *mut u32).write_volatile(0);
+    }
+}

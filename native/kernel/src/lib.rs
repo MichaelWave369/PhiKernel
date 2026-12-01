@@ -7,3 +7,5 @@ pub mod journal;
 pub mod uefi;
 
 pub mod framebuffer;
+
+pub mod input;

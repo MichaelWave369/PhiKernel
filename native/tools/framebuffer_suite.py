@@ -36,16 +36,19 @@ def rgb(x,y,w,h,nonce):
     if 48**2<=dx*dx+dy*dy<=58**2 or dx<=6 and dy<=79: return 0x36bca0
     return 0x1c3445 if 144<=x<w-16 and 72<=y<h-52 else 0x10202d
 
-def verify_screen(raw,e,nonce,*,display_service=False):
+def verify_screen(raw,e,nonce,*,display_service=False, digits=None):
     validate_layout(e)
     if not re.fullmatch("[0-9a-f]{32}",nonce): raise ValueError("bad screen nonce")
     m=re.match(rb"P6\n([0-9]+) ([0-9]+)\n255\n",raw)
     w,h=e["width"],e["height"]
     if not m or tuple(map(int,m.groups()))!=(w,h) or len(raw)-m.end()!=w*h*3:
         raise ValueError("invalid PPM dimensions or size")
+    if digits is not None and (not re.fullmatch("[0-9]{6}",digits) or display_service):
+        raise ValueError("invalid keyboard screen challenge")
+    from keyboard_verify import input_pixel
     data=memoryview(raw)[m.end():]
     for y in range(h):
-        row=b"".join((0xe8ad55 if display_service and 160<=x<256 and 192<=y<228 else rgb(x,y,w,h,nonce)).to_bytes(3,"big") for x in range(w))
+        row=b"".join((input_pixel(x,y,digits,rgb(x,y,w,h,nonce)) if digits is not None else 0xe8ad55 if display_service and 160<=x<256 and 192<=y<228 else rgb(x,y,w,h,nonce)).to_bytes(3,"big") for x in range(w))
         if data[y*w*3:(y+1)*w*3]!=row:
             raise ValueError("visible framebuffer mismatch at row "+str(y))
 
@@ -65,12 +68,13 @@ class Qmp:
     def close(self):
         self.f.close(); self.s.close()
 
-def qualify(out,qemu,code,variables,*,display_service=False):
+def qualify(out,qemu,code,variables,*,display_service=False,keyboard=False):
     out=out.resolve()
     if out.exists() or not out.is_relative_to(NATIVE/"out"): raise ValueError("fresh native/out required")
     out.mkdir(parents=True)
     destination=out/"display"
-    build(destination,"r04-display-service" if display_service else "r04-framebuffer",reproducible=True,require_clean=True)
+    if keyboard and display_service: raise ValueError("mixed display profiles")
+    build(destination,"r04-keyboard" if keyboard else "r04-display-service" if display_service else "r04-framebuffer",reproducible=True,require_clean=True)
     manifest=verify_artifacts(destination)
     evidence=out/"display-run"; evidence.mkdir()
     nonce=secrets.token_hex(16)
@@ -98,18 +102,43 @@ def qualify(out,qemu,code,variables,*,display_service=False):
             proc=subprocess.Popen(command,stdout=stdout,stderr=stderr)
             client=None
             try:
-                deadline=time.monotonic()+45
-                while time.monotonic()<deadline and proc.poll() is None:
-                    if serial.exists() and any('"event":"framebuffer_ready"' in line and line.endswith("}") for line in serial.read_text(errors="replace").splitlines()):
-                        break
-                    time.sleep(.05)
-                else: raise ValueError("no live framebuffer-ready witness")
-                client=Qmp(qmp); client.call("stop")
+                def await_event(name,count=1):
+                    deadline=time.monotonic()+45
+                    while time.monotonic()<deadline and proc.poll() is None:
+                        if serial.exists():
+                            lines=[line for line in serial.read_text(errors="replace").splitlines() if line.startswith("PHI ") and line.endswith("}")]
+                            matched=[json.loads(line[4:]) for line in lines if f'"event":"{name}"' in line]
+                            if len(matched)>=count: return matched[-1]
+                            if any('"event":"panic"' in line for line in lines): raise ValueError("guest panic")
+                        time.sleep(.01)
+                    raise ValueError("no live "+name+" witness")
+                digits=None
+                if keyboard:
+                    initial=await_event("keyboard_ready")
+                    client=Qmp(qmp); client.call("stop")
+                    before=evidence/"before.ppm"; client.call("screendump",{"filename":str(before)})
+                    verify_screen(before.read_bytes(),initial,nonce)
+                    digits="".join(str(secrets.randbelow(10)) for _ in range(6))
+                    record["input_challenge"]=digits; record["before_screen_sha256"]=digest(before); record["host_input"]=[]
+                    client.call("cont")
+                    for index,key in enumerate(digits):
+                        for down in (True,False):
+                            event={"type":"key","data":{"down":down,"key":{"type":"qcode","data":key}}}
+                            client.call("input-send-event",{"events":[event]})
+                            record["host_input"].append(event)
+                        observed=await_event("keyboard_event",index+1)
+                        if observed["digit"]!=int(key) or observed["index"]!=index: raise ValueError("live key mismatch")
+                await_event("framebuffer_ready")
+                if client is None: client=Qmp(qmp)
+                client.call("stop")
                 client.call("screendump",{"filename":str(screen)})
                 client.call("quit"); code_result=proc.wait(timeout=5)
                 raw=serial.read_text(errors="replace")
                 events=verify_transcript(raw,manifest,nonce,code_result,False)
-                verify_screen(screen.read_bytes(),events[-1],nonce,display_service=display_service)
+                if keyboard:
+                    from keyboard_verify import verify_keyboard
+                    verify_keyboard(events[-9:], digits, record["host_input"])
+                verify_screen(screen.read_bytes(),events[-1],nonce,display_service=display_service,digits=digits)
                 verify_artifacts(destination)
                 record.update(status="EMULATION_VERIFIED",returncode=code_result,events=events,screen_sha256=digest(screen),serial_sha256=digest(serial))
             except Exception as exc:
@@ -128,5 +157,6 @@ if __name__=="__main__":
     p.add_argument("--ovmf-code",type=Path,required=True)
     p.add_argument("--ovmf-vars",type=Path,required=True)
     p.add_argument("--display-service",action="store_true")
+    p.add_argument("--keyboard",action="store_true")
     a=p.parse_args()
-    print(qualify(a.out,a.qemu,a.ovmf_code,a.ovmf_vars,display_service=a.display_service)["status"])
+    print(qualify(a.out,a.qemu,a.ovmf_code,a.ovmf_vars,display_service=a.display_service,keyboard=a.keyboard)["status"])

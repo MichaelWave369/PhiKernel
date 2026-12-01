@@ -6,6 +6,7 @@ mod arch;
 mod io;
 mod paging;
 mod display;
+mod keyboard;
 mod r02;
 #[cfg(phikernel_r03)]
 mod r03;
@@ -69,7 +70,7 @@ pub extern "efiapi" fn efi_main(image: uefi::Handle, table: *mut uefi::SystemTab
         }
         services
     };
-    let framebuffer = if matches!(MODE, "r04-framebuffer" | "r04-display-service") { Some(display::capture(services)) } else { None };
+    let framebuffer = if matches!(MODE, "r04-framebuffer" | "r04-display-service" | "r04-keyboard") { Some(display::capture(services)) } else { None };
     // Copy only function pointers needed for the retry sequence; no later firmware calls.
     let (get_map, exit_boot) =
         unsafe { ((*services).get_memory_map, (*services).exit_boot_services) };
@@ -176,7 +177,10 @@ fn kernel_entry(map: MemoryMap<'static>, framebuffer: Option<phikernel_native::f
     }
     paging::probe(map, framebuffer.map(|f| f.base));
     arch::timer_probe();
-    if let Some(layout) = framebuffer { display::render(layout, nonce); }
+    if let Some(layout) = framebuffer {
+        if MODE == "r04-keyboard" { keyboard::run(layout,nonce); }
+        display::render(layout, nonce);
+    }
     emit("ready", format_args!(",\"phase\":\"GENESIS\",\"user_processes\":false,\"hardware_qualified\":false,\"release_qualified\":false"));
     io::exit(0x10)
 }

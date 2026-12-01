@@ -60,6 +60,11 @@ jobs:
           python3 native/tools/framebuffer_suite.py --display-service --out native/out/ci-display-service \
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+      - name: Execute post-handoff native keyboard and verify live visual response
+        run: |
+          python3 native/tools/framebuffer_suite.py --keyboard --out native/out/ci-keyboard \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
       - name: Preserve research image and execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -97,6 +102,13 @@ jobs:
             native/out/ci-display-service/**/*.ppm
             native/out/ci-display-service/**/BOOTX64.EFI
             native/out/ci-display-service/**/phikernel.img
+            native/out/ci-keyboard/**/*.json
+            native/out/ci-keyboard/**/*.log
+            native/out/ci-keyboard/**/qemu.stdout
+            native/out/ci-keyboard/**/qemu.stderr
+            native/out/ci-keyboard/**/*.ppm
+            native/out/ci-keyboard/**/BOOTX64.EFI
+            native/out/ci-keyboard/**/phikernel.img
 
   continuity-senses-reference:
     runs-on: ubuntu-24.04
