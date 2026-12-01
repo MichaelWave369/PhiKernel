@@ -118,6 +118,12 @@ phi_timer:
     PHI_SAVE
     call phi_timer_rust
     PHI_RESTORE
+    .globl phi_keyboard_irq
+phi_keyboard_irq:
+    push 0
+    PHI_SAVE
+    call phi_keyboard_irq_rust
+    PHI_RESTORE
     .globl phi_spurious
 phi_spurious:
     iretq
@@ -147,6 +153,7 @@ extern "efiapi" {
     fn phi_exception_no_error();
     fn phi_exception_error();
     fn phi_timer();
+    fn phi_keyboard_irq();
     fn phi_spurious();
     fn phi_read_probe(address: *const u64);
     fn phi_read_resume();
@@ -185,6 +192,9 @@ pub fn install_idt() {
             .write(Gate::new(phi_page_fault as *const () as usize, selector));
         idt.add(32)
             .write(Gate::new(phi_timer as *const () as usize, selector));
+        if crate::MODE == "r04-keyboard-irq" {
+            idt.add(49).write(Gate::new(phi_keyboard_irq as *const () as usize,selector));
+        }
         idt.add(255)
             .write(Gate::new(phi_spurious as *const () as usize, selector));
         let descriptor = Idtr {
@@ -343,7 +353,7 @@ pub fn timer_probe() {
 
 /** Reuse the already-qualified owned xAPIC timer for bounded input waits. */
 pub fn input_clock_start() -> u64 {
-    if crate::MODE != "r04-keyboard" || APIC_BASE.load(Ordering::SeqCst) != 0xfee00000 {
+    if !matches!(crate::MODE,"r04-keyboard" | "r04-keyboard-irq") || APIC_BASE.load(Ordering::SeqCst) != 0xfee00000 {
         fail("R04_INPUT_CLOCK");
     }
     unsafe {
@@ -361,4 +371,88 @@ pub fn input_clock_stop() {
         (0xfee00320 as *mut u32).write_volatile(1<<16);
         (0xfee00380 as *mut u32).write_volatile(0);
     }
+}
+
+const KBD_VECTOR:u32=49;
+const IOAPIC:u64=0xfec00000;
+static KBD_ARMED:AtomicBool=AtomicBool::new(false);
+static KBD_RECEIVED:AtomicUsize=AtomicUsize::new(0);
+static KBD_CONSUMED:AtomicUsize=AtomicUsize::new(0);
+static KBD_BYTES:[AtomicUsize;12]=[const {AtomicUsize::new(0)};12];
+fn ioapic_read(reg:u32)->u32 {
+    unsafe {(IOAPIC as *mut u32).write_volatile(reg);((IOAPIC+0x10) as *const u32).read_volatile()}
+}
+fn ioapic_write(reg:u32,value:u32) {
+    unsafe {(IOAPIC as *mut u32).write_volatile(reg);((IOAPIC+0x10) as *mut u32).write_volatile(value);}
+}
+fn apic_read(offset:usize)->u32 {
+    unsafe {((APIC_BASE.load(Ordering::SeqCst)+offset) as *const u32).read_volatile()}
+}
+fn keyboard_isr()->bool {apic_read(0x100+(KBD_VECTOR as usize/32)*16)&(1<<(KBD_VECTOR%32))!=0}
+fn keyboard_irr()->bool {apic_read(0x200+(KBD_VECTOR as usize/32)*16)&(1<<(KBD_VECTOR%32))!=0}
+pub fn keyboard_irq_start() {
+    if crate::MODE!="r04-keyboard-irq" || KBD_ARMED.load(Ordering::SeqCst)
+        || KBD_RECEIVED.load(Ordering::SeqCst)!=0 || KBD_CONSUMED.load(Ordering::SeqCst)!=0 {
+        fail("R04_KBD_IRQ_STATE");
+    }
+    let version=ioapic_read(1);
+    let last=(version>>16)&255;
+    if last!=23 || !matches!(version&255,0x11|0x20) {fail("R04_IOAPIC_PROFILE");}
+    for pin in 0..=last {
+        let reg=0x10+pin*2;
+        ioapic_write(reg,ioapic_read(reg)|(1<<16));
+        if ioapic_read(reg)&(1<<16)==0 {fail("R04_IOAPIC_MASK");}
+    }
+    let dest=apic_read(0x20)&0xff000000;
+    if keyboard_isr() || keyboard_irr() {fail("R04_KBD_IRQ_PENDING");}
+    ioapic_write(0x13,dest);
+    KBD_ARMED.store(true,Ordering::SeqCst);
+    ioapic_write(0x12,KBD_VECTOR);
+    if ioapic_read(0x13)!=dest || ioapic_read(0x12)&!((1<<12)|(1<<14))!=KBD_VECTOR {
+        fail("R04_KBD_IRQ_ROUTE");
+    }
+    if unsafe{io::in8(0x21)}!=255 || unsafe{io::in8(0xa1)}!=255 {fail("R04_KBD_PIC_MASK");}
+    emit("keyboard_irq_route",format_args!(",\"gsi\":1,\"vector\":49,\"destination\":{},\"pins\":24,\"edge\":true,\"active_high\":true,\"pic_masked\":true",dest>>24));
+}
+#[no_mangle]
+extern "efiapi" fn phi_keyboard_irq_rust(frame:*mut ExceptionFrame) {
+    if !KBD_ARMED.load(Ordering::SeqCst) || !keyboard_isr() || unsafe{(*frame).cs}&3!=0 {
+        fail("R04_KBD_IRQ_IDENTITY");
+    }
+    let status=unsafe{io::in8(0x64)};
+    if status&1==0 || status&0xe0!=0 {fail("R04_KBD_IRQ_STATUS");}
+    let byte=unsafe{io::in8(0x60)};
+    let index=KBD_RECEIVED.load(Ordering::SeqCst);
+    if index>=KBD_BYTES.len() {fail("R04_KBD_IRQ_OVERFLOW");}
+    KBD_BYTES[index].store((usize::from(status)<<8)|usize::from(byte),Ordering::SeqCst);
+    unsafe{((APIC_BASE.load(Ordering::SeqCst)+0xb0) as *mut u32).write_volatile(0);}
+    if keyboard_isr() {fail("R04_KBD_IRQ_EOI");}
+    KBD_RECEIVED.store(index+1,Ordering::SeqCst);
+}
+pub fn keyboard_irq_receive(deadline:u64)->u8 {
+    loop {
+        let index=KBD_CONSUMED.load(Ordering::SeqCst);
+        if index<KBD_RECEIVED.load(Ordering::SeqCst) {
+            let packed=KBD_BYTES[index].load(Ordering::SeqCst);
+            KBD_CONSUMED.store(index+1,Ordering::SeqCst);
+            emit("keyboard_irq_byte",format_args!(",\"index\":{},\"vector\":49,\"scan\":{},\"status\":{},\"isr\":true,\"eoi_clear\":true",index,packed&255,packed>>8));
+            return (packed&255) as u8;
+        }
+        if input_clock_now()>=deadline {fail("R04_KBD_IRQ_TIMEOUT");}
+        input_clock_wait();
+    }
+}
+pub fn keyboard_irq_mask() {
+    ioapic_write(0x12,KBD_VECTOR|(1<<16));
+    if ioapic_read(0x12)&!((1<<12)|(1<<14))!=(KBD_VECTOR|(1<<16))
+        || keyboard_irr() || keyboard_isr()
+        || KBD_RECEIVED.load(Ordering::SeqCst)!=12 || KBD_CONSUMED.load(Ordering::SeqCst)!=12 {
+        fail("R04_KBD_IRQ_RETIRE");
+    }
+    KBD_ARMED.store(false,Ordering::SeqCst);
+}
+pub fn keyboard_irq_retired() {
+    if KBD_ARMED.load(Ordering::SeqCst) || keyboard_irr() || keyboard_isr()
+        || ioapic_read(0x12)&(1<<16)==0 {fail("R04_KBD_IRQ_RETIRE");}
+    emit("keyboard_irq_retired",format_args!(",\"vector\":49,\"received\":{},\"consumed\":{},\"masked\":true,\"pending\":false,\"in_service\":false,\"controller_irq_disabled\":true",KBD_RECEIVED.load(Ordering::SeqCst),KBD_CONSUMED.load(Ordering::SeqCst)));
 }

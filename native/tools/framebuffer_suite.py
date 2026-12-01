@@ -68,13 +68,15 @@ class Qmp:
     def close(self):
         self.f.close(); self.s.close()
 
-def qualify(out,qemu,code,variables,*,display_service=False,keyboard=False):
+def qualify(out,qemu,code,variables,*,display_service=False,keyboard=False,keyboard_irq=False):
     out=out.resolve()
     if out.exists() or not out.is_relative_to(NATIVE/"out"): raise ValueError("fresh native/out required")
     out.mkdir(parents=True)
     destination=out/"display"
+    if keyboard_irq and keyboard: raise ValueError("mixed keyboard profiles")
+    keyboard=keyboard or keyboard_irq
     if keyboard and display_service: raise ValueError("mixed display profiles")
-    build(destination,"r04-keyboard" if keyboard else "r04-display-service" if display_service else "r04-framebuffer",reproducible=True,require_clean=True)
+    build(destination,"r04-keyboard-irq" if keyboard_irq else "r04-keyboard" if keyboard else "r04-display-service" if display_service else "r04-framebuffer",reproducible=True,require_clean=True)
     manifest=verify_artifacts(destination)
     evidence=out/"display-run"; evidence.mkdir()
     nonce=secrets.token_hex(16)
@@ -137,7 +139,11 @@ def qualify(out,qemu,code,variables,*,display_service=False,keyboard=False):
                 events=verify_transcript(raw,manifest,nonce,code_result,False)
                 if keyboard:
                     from keyboard_verify import verify_keyboard
-                    verify_keyboard(events[-9:], digits, record["host_input"])
+                    if keyboard_irq:
+                        from keyboard_verify import verify_keyboard_irq
+                        verify_keyboard_irq(events[-23:],digits,record["host_input"])
+                    else:
+                        verify_keyboard(events[-9:], digits, record["host_input"])
                 verify_screen(screen.read_bytes(),events[-1],nonce,display_service=display_service,digits=digits)
                 verify_artifacts(destination)
                 record.update(status="EMULATION_VERIFIED",returncode=code_result,events=events,screen_sha256=digest(screen),serial_sha256=digest(serial))
@@ -158,5 +164,6 @@ if __name__=="__main__":
     p.add_argument("--ovmf-vars",type=Path,required=True)
     p.add_argument("--display-service",action="store_true")
     p.add_argument("--keyboard",action="store_true")
+    p.add_argument("--keyboard-irq",action="store_true")
     a=p.parse_args()
-    print(qualify(a.out,a.qemu,a.ovmf_code,a.ovmf_vars,display_service=a.display_service,keyboard=a.keyboard)["status"])
+    print(qualify(a.out,a.qemu,a.ovmf_code,a.ovmf_vars,display_service=a.display_service,keyboard=a.keyboard,keyboard_irq=a.keyboard_irq)["status"])

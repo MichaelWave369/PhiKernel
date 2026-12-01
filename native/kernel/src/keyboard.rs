@@ -1,4 +1,4 @@
-//! QEMU reference i8042, translated set 1, timer-paced polling only.
+//! QEMU reference i8042, translated set 1; separate polling and IRQ profiles.
 use crate::{arch,display,emit,fail,io};
 use phikernel_native::{framebuffer::Layout,input::{Decoder,glyph_pixel}};
 fn status()->u8 {unsafe{io::in8(0x64)}}
@@ -50,12 +50,17 @@ pub fn run(l:Layout,nonce:&[u8])->! {
     display::paint(l,nonce);
     let init=arch::input_clock_start();
     initialize(init+128);
+    let irq=crate::MODE=="r04-keyboard-irq";
+    if irq {
+        arch::keyboard_irq_start();
+        command(0x60,init+128); data(0x61,init+128);
+    }
     let start=arch::input_clock_now();
-    emit("keyboard_ready",format_args!(",\"base\":{},\"width\":{},\"height\":{},\"stride\":{},\"bytes\":{},\"pixel_format\":{},\"readback\":true,\"owned_cr3\":true,\"firmware_services_available\":false,\"translated_set\":1,\"polling\":true,\"tick\":{}",l.base,l.width,l.height,l.stride,l.bytes,l.pixel_format,start));
+    emit("keyboard_ready",format_args!(",\"base\":{},\"width\":{},\"height\":{},\"stride\":{},\"bytes\":{},\"pixel_format\":{},\"readback\":true,\"owned_cr3\":true,\"firmware_services_available\":false,\"translated_set\":1,\"polling\":{},\"tick\":{}",l.base,l.width,l.height,l.stride,l.bytes,l.pixel_format,!irq,start));
     let mut decoder=Decoder::new();
     let mut index=0u32;
     while index<6 {
-        let scan=receive(start+2048);
+        let scan=if irq {arch::keyboard_irq_receive(start+2048)} else {receive(start+2048)};
         if let Some((make,release,digit))=decoder.push(scan).unwrap_or_else(|_|fail("R04_KBD_SEQUENCE")) {
             paint_digit(l,index,digit);
             emit("keyboard_event",format_args!(",\"index\":{},\"make\":{},\"break\":{},\"digit\":{},\"tick\":{}",index,make,release,digit,arch::input_clock_now()));
@@ -63,11 +68,16 @@ pub fn run(l:Layout,nonce:&[u8])->! {
         }
     }
     // No further keyboard authority in the completed test.
+    if irq {
+        arch::keyboard_irq_mask();
+        command(0x60,start+2048);data(0x60,start+2048);
+    }
     ack(0xf5,start+2048);
     command(0xad,start+2048); command(0x20,start+2048);
     if receive(start+2048)&0x73!=0x70 {fail("R04_KBD_DISABLE");}
     let elapsed=arch::input_clock_now()-start;
     if elapsed>=2048 {fail("R04_KBD_DEADLINE");}
+    if irq {arch::keyboard_irq_retired();}
     arch::input_clock_stop();
     emit("keyboard_complete",format_args!(",\"count\":6,\"elapsed_ticks\":{},\"controller_disabled\":true",elapsed));
     display::ready(l)

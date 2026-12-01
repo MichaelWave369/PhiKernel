@@ -7,14 +7,14 @@ def input_pixel(x,y,digits,background):
     bit=14-((y-192)//8*3+dx//8)
     return 0xe8ad55 if GLYPHS[int(digits[index])]&(1<<bit) else 0x10202d
 
-def verify_keyboard(events,digits=None,host_input=None):
+def verify_keyboard(events,digits=None,host_input=None,*,irq=False):
     from framebuffer_suite import validate_layout
     if len(events)!=9 or [e["event"] for e in events]!=["keyboard_ready"]+["keyboard_event"]*6+["keyboard_complete","framebuffer_ready"]:
         raise ValueError("keyboard sequence")
     initial,*rest=events
     keys,complete,final=rest[:6],rest[6],rest[7]
     validate_layout(initial); validate_layout(final)
-    if any(initial[k]!=final[k] for k in ("base","width","height","stride","bytes","pixel_format")) or initial["translated_set"]!=1 or initial["polling"] is not True:
+    if any(initial[k]!=final[k] for k in ("base","width","height","stride","bytes","pixel_format")) or initial["translated_set"]!=1 or initial["polling"] is not (not irq):
         raise ValueError("keyboard layout or mode")
     last=initial["tick"]
     actual=""
@@ -31,3 +31,18 @@ def verify_keyboard(events,digits=None,host_input=None):
         if host_input!=expected: raise ValueError("host input sequence mismatch")
     elif host_input is not None: raise ValueError("unbound host events")
     return actual
+
+def verify_keyboard_irq(events,digits=None,host_input=None):
+    names=["keyboard_irq_route","keyboard_ready"]+["keyboard_irq_byte","keyboard_irq_byte","keyboard_event"]*6+["keyboard_irq_retired","keyboard_complete","framebuffer_ready"]
+    if [e["event"] for e in events]!=names: raise ValueError("keyboard IRQ sequence")
+    route=events[0]; retired=events[-3]
+    if (route["gsi"],route["vector"],route["destination"],route["pins"])!=(1,49,0,24) or any(route[k] is not True for k in ("edge","active_high","pic_masked")):
+        raise ValueError("keyboard IRQ route")
+    raw=[e for e in events if e["event"]=="keyboard_irq_byte"]
+    pairs=[e for e in events if e["event"]=="keyboard_event"]
+    for i,(e,scan) in enumerate(zip(raw,[code for pair in pairs for code in (pair["make"],pair["break"])])):
+        if (e["index"],e["vector"],e["scan"])!=(i,49,scan) or not 0<=e["status"]<=255 or e["status"]&0xe1!=1 or e["isr"] is not True or e["eoi_clear"] is not True:
+            raise ValueError("keyboard IRQ delivery or EOI")
+    if (retired["vector"],retired["received"],retired["consumed"])!=(49,12,12) or retired["masked"] is not True or retired["controller_irq_disabled"] is not True or retired["pending"] is not False or retired["in_service"] is not False:
+        raise ValueError("keyboard IRQ retirement")
+    return verify_keyboard([events[1],*pairs,*events[-2:]],digits,host_input,irq=True)

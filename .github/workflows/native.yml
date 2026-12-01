@@ -65,6 +65,11 @@ jobs:
           python3 native/tools/framebuffer_suite.py --keyboard --out native/out/ci-keyboard \
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+      - name: Execute native IOAPIC keyboard IRQ delivery and visual witness
+        run: |
+          python3 native/tools/framebuffer_suite.py --keyboard-irq --out native/out/ci-keyboard-irq \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
       - name: Preserve research image and execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -109,6 +114,13 @@ jobs:
             native/out/ci-keyboard/**/*.ppm
             native/out/ci-keyboard/**/BOOTX64.EFI
             native/out/ci-keyboard/**/phikernel.img
+            native/out/ci-keyboard-irq/**/*.json
+            native/out/ci-keyboard-irq/**/*.log
+            native/out/ci-keyboard-irq/**/qemu.stdout
+            native/out/ci-keyboard-irq/**/qemu.stderr
+            native/out/ci-keyboard-irq/**/*.ppm
+            native/out/ci-keyboard-irq/**/BOOTX64.EFI
+            native/out/ci-keyboard-irq/**/phikernel.img
 
   continuity-senses-reference:
     runs-on: ubuntu-24.04

@@ -121,3 +121,7 @@ reference milestone, not removal of later acceptance requirements.
 ### Native drawing checkpoint and keyboard candidate
 
 #74 exact head `5d277857b6240c552344806892b0aad7d7751acb`, merged `3d3af6205bf793df244168f58dc41aa5af12b4cd`, native PR 46557233902 and main 46561322851, Python main 46561322850 passed all 68 VM gates. The ring-3 drawing reference is EMULATION_VERIFIED. #40 remains open: next additive 69th VM gate is a post-handoff i8042 polled keyboard challenge and before/after QMP screenshots; not yet qualified. No IRQ-driven input, user-space input delivery, mouse, compositor or desktop claim.
+
+### Native keyboard checkpoint and IRQ candidate
+
+#75 exact head `d2df252acf55de01f48795cb0b56ac579c212be6` merged `da48faa442a08931ab2079254083e44ca3d427db`; PR native 46562662269, main native 46563949108 and main Python 46563949070 passed all 69 gates. New separate IRQ keyboard candidate adds the 70th case: fixed QEMU GSI1/vector49 IOAPIC route, bounded IRQ byte acquisition with actual LAPIC ISR and EOI validation, controller and route retirement, identical live six-digit challenge and independent before/after screenshots. Timer is watchdog only during IRQ acquisition. No user-space delivery, general ACPI routing, physical hardware or desktop claim. Pending exact-head CI.
