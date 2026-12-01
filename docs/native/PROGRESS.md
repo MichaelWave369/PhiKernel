@@ -117,3 +117,7 @@ The later multi-device extension raises the required native suite from 53 to 60
 as recorded in the reconciled register above. Historical receipts remain scoped
 to their original cases and exact tested commits. Issue closure is a scoped
 reference milestone, not removal of later acceptance requirements.
+
+### Native drawing checkpoint and keyboard candidate
+
+#74 exact head `5d277857b6240c552344806892b0aad7d7751acb`, merged `3d3af6205bf793df244168f58dc41aa5af12b4cd`, native PR 46557233902 and main 46561322851, Python main 46561322850 passed all 68 VM gates. The ring-3 drawing reference is EMULATION_VERIFIED. #40 remains open: next additive 69th VM gate is a post-handoff i8042 polled keyboard challenge and before/after QMP screenshots; not yet qualified. No IRQ-driven input, user-space input delivery, mouse, compositor or desktop claim.

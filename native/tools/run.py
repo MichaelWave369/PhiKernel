@@ -27,7 +27,7 @@ def verify_artifacts(build_dir: Path, *, boot_chain: bool = False) -> dict:
         raise ValueError("invalid build manifest")
     if manifest.get("schema") != "phikernel.native.build.v1":
         raise ValueError("unsupported build manifest")
-    modes = {"r04-display-service", "r04-framebuffer", "normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery", "r03-network", "r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart"}
+    modes = {"r04-keyboard", "r04-display-service", "r04-framebuffer", "normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery", "r03-network", "r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart"}
     if boot_chain:
         modes = {"r03-kernel-v1", "r03-kernel-v2", "r03-boot-recovery"}
     if manifest.get("mode") not in modes:
@@ -82,6 +82,9 @@ def verify_transcript(raw: str, manifest: dict, nonce: str, returncode: int, tim
         "timer_probe": {"source", "ticks", "idt_owned", "preemptive_scheduler"},
         "frame_probe": {"pages", "readback", "zero_on_release", "ownership_denied", "double_free_denied",
                         "stale_handle_denied", "quota_denied", "exhaustion_contained", "process_isolation"},
+        "keyboard_ready": {"base", "width", "height", "stride", "bytes", "pixel_format", "readback", "owned_cr3", "firmware_services_available", "translated_set", "polling", "tick"},
+        "keyboard_event": {"index", "make", "break", "digit", "tick"},
+        "keyboard_complete": {"count", "elapsed_ticks", "controller_disabled"},
         "framebuffer_ready": {"base", "width", "height", "stride", "bytes", "pixel_format", "readback", "owned_cr3", "firmware_services_available"},
         "ready": {"phase", "user_processes", "hardware_qualified", "release_qualified"},
     }
@@ -94,7 +97,7 @@ def verify_transcript(raw: str, manifest: dict, nonce: str, returncode: int, tim
             if type(event.get("event")) is not str or event["event"] not in fields or set(event) != fields[event["event"]] | {"schema", "seq", "event"}:
                 raise ValueError("unexpected event fields or simulated evidence")
             integers = {"schema", "seq", "descriptors", "descriptor_size", "descriptor_version", "conventional_pages",
-                        "attempt", "status", "address", "error", "rip", "pages", "cpl", "ticks", "base", "width", "height", "stride", "bytes", "pixel_format"}
+                        "attempt", "status", "address", "error", "rip", "pages", "cpl", "ticks", "base", "width", "height", "stride", "bytes", "pixel_format", "translated_set", "tick", "index", "make", "break", "digit", "count", "elapsed_ticks"}
             strings = {"event", "source_sha256", "commit", "mode", "nonce", "kind", "source", "phase", "code"}
             for key, value in event.items():
                 required = int if key in integers else str if key in strings else bool
@@ -122,9 +125,11 @@ def verify_transcript(raw: str, manifest: dict, nonce: str, returncode: int, tim
         expected += ["frame_probe"] + ["page_fault"] * 4 + ["paging_probe", "timer_probe", "ready"]
     if mode == "r04-framebuffer":
         expected[-1] = "framebuffer_ready"
+    if mode == "r04-keyboard":
+        expected[-1:] = ["keyboard_ready"] + ["keyboard_event"]*6 + ["keyboard_complete","framebuffer_ready"]
     if names != expected:
         raise ValueError("unexpected boot sequence: " + repr(names))
-    if returncode != (0 if mode == "r04-framebuffer" else 35 if mode in {"panic", "unexpected-fault"} else 33):
+    if returncode != (0 if mode in {"r04-framebuffer","r04-keyboard"} else 35 if mode in {"panic", "unexpected-fault"} else 33):
         raise ValueError("unexpected VM termination")
     handoff = next(e for e in events if e["event"] == "exit_boot_services")
     if handoff.get("status") != 0 or handoff.get("attempt") != (1 if mode == "stale-key" else 0):
@@ -158,7 +163,7 @@ def verify_transcript(raw: str, manifest: dict, nonce: str, returncode: int, tim
                       "stale_handle_denied", "quota_denied", "exhaustion_contained"):
             if probe.get(field) is not True:
                 raise ValueError("failed allocator probe: " + field)
-    if mode in {"normal", "stale-key", "r04-framebuffer"}:
+    if mode in {"normal", "stale-key", "r04-framebuffer", "r04-keyboard"}:
         faults = [e for e in events if e["event"] == "page_fault"]
         for event, (kind, address, error) in zip(faults, [
             ("guard", 0x40001000, 0), ("write_protect", 0x40002000, 3),
@@ -176,9 +181,12 @@ def verify_transcript(raw: str, manifest: dict, nonce: str, returncode: int, tim
         if timer.get("source") != "xAPIC" or timer.get("ticks") != 8 or timer.get("idt_owned") is not True or timer.get("preemptive_scheduler") is not False:
             raise ValueError("invalid timer or scheduler claim")
         ready = events[-1]
-        if mode == "r04-framebuffer":
+        if mode in {"r04-framebuffer","r04-keyboard"}:
             from framebuffer_suite import validate_layout
             validate_layout(ready)
+            if mode == "r04-keyboard":
+                from keyboard_verify import verify_keyboard
+                verify_keyboard(events[-9:])
         elif ready.get("phase") != "GENESIS" or any(ready.get(k) is not False for k in
                 ("user_processes", "hardware_qualified", "release_qualified")):
             raise ValueError("unsupported readiness promotion")
@@ -189,7 +197,7 @@ def execute(build_dir: Path, evidence: Path, qemu: str, code: Path, variables: P
             timeout: int = 30, storage: Path | None = None, storage_case: str | None = None) -> dict:
     build_dir, evidence = build_dir.resolve(), evidence.resolve()
     manifest = verify_artifacts(build_dir)
-    if manifest["mode"] in {"r04-framebuffer", "r04-display-service"}:
+    if manifest["mode"] in {"r04-framebuffer", "r04-display-service", "r04-keyboard"}:
         raise ValueError("framebuffer requires independent QMP screen witness")
     storage_before = None
     if manifest["mode"] == "r02-storage":
