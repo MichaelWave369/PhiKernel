@@ -125,3 +125,7 @@ reference milestone, not removal of later acceptance requirements.
 ### Native keyboard checkpoint and IRQ candidate
 
 #75 exact head `d2df252acf55de01f48795cb0b56ac579c212be6` merged `da48faa442a08931ab2079254083e44ca3d427db`; PR native 46562662269, main native 46563949108 and main Python 46563949070 passed all 69 gates. New separate IRQ keyboard candidate adds the 70th case: fixed QEMU GSI1/vector49 IOAPIC route, bounded IRQ byte acquisition with actual LAPIC ISR and EOI validation, controller and route retirement, identical live six-digit challenge and independent before/after screenshots. Timer is watchdog only during IRQ acquisition. No user-space delivery, general ACPI routing, physical hardware or desktop claim. Pending exact-head CI.
+
+### Protected input candidate
+
+#76 exact head 35475b2557da1086b11e12a34211b3ac3268033d merged f6f592daf8270606878abfbad397dda027bfc9f0; PR native 46567788632 and main native 46569109017, main Python 46569108991 passed all 70 gates. Separate 71st candidate r04-input-client combines IRQ1 and R0.2 owned user contexts, owner-bound input and drawing capabilities, blocked wait, validated copy, actual unauthorized port #GP, glyph request, revocation and resource reclamation. No general focus manager, signed input server, mouse, desktop or hardware claim. CI pending.

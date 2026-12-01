@@ -70,6 +70,11 @@ jobs:
           python3 native/tools/framebuffer_suite.py --keyboard-irq --out native/out/ci-keyboard-irq \
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+      - name: Execute isolated ring-3 keyboard event delivery and visual response
+        run: |
+          python3 native/tools/framebuffer_suite.py --input-client --out native/out/ci-input-client \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
       - name: Preserve research image and execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -121,6 +126,13 @@ jobs:
             native/out/ci-keyboard-irq/**/*.ppm
             native/out/ci-keyboard-irq/**/BOOTX64.EFI
             native/out/ci-keyboard-irq/**/phikernel.img
+            native/out/ci-input-client/**/*.json
+            native/out/ci-input-client/**/*.log
+            native/out/ci-input-client/**/qemu.stdout
+            native/out/ci-input-client/**/qemu.stderr
+            native/out/ci-input-client/**/*.ppm
+            native/out/ci-input-client/**/BOOTX64.EFI
+            native/out/ci-input-client/**/phikernel.img
 
   continuity-senses-reference:
     runs-on: ubuntu-24.04

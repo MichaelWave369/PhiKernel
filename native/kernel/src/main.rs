@@ -70,7 +70,7 @@ pub extern "efiapi" fn efi_main(image: uefi::Handle, table: *mut uefi::SystemTab
         }
         services
     };
-    let framebuffer = if matches!(MODE, "r04-framebuffer" | "r04-display-service" | "r04-keyboard" | "r04-keyboard-irq") { Some(display::capture(services)) } else { None };
+    let framebuffer = if matches!(MODE, "r04-framebuffer" | "r04-display-service" | "r04-keyboard" | "r04-keyboard-irq" | "r04-input-client") { Some(display::capture(services)) } else { None };
     // Copy only function pointers needed for the retry sequence; no later firmware calls.
     let (get_map, exit_boot) =
         unsafe { ((*services).get_memory_map, (*services).exit_boot_services) };
@@ -162,7 +162,7 @@ fn kernel_entry(map: MemoryMap<'static>, framebuffer: Option<phikernel_native::f
     if MODE == "panic" {
         panic!("intentional post-handoff panic");
     }
-    if MODE == "r04-display-service" {
+    if matches!(MODE,"r04-display-service" | "r04-input-client") {
         if extended & (1 << 20) == 0 || basic.edx & (1 << 9) == 0 || basic.edx & (7 << 24) != (7 << 24) { fail("R04_DISPLAY_CPU"); }
         r02::enter_display(map, framebuffer.unwrap_or_else(|| fail("R04_DISPLAY_LAYOUT")), nonce);
     }

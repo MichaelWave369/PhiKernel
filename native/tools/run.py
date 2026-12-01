@@ -27,7 +27,7 @@ def verify_artifacts(build_dir: Path, *, boot_chain: bool = False) -> dict:
         raise ValueError("invalid build manifest")
     if manifest.get("schema") != "phikernel.native.build.v1":
         raise ValueError("unsupported build manifest")
-    modes = {"r04-keyboard-irq", "r04-keyboard", "r04-display-service", "r04-framebuffer", "normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery", "r03-network", "r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart"}
+    modes = {"r04-input-client", "r04-keyboard-irq", "r04-keyboard", "r04-display-service", "r04-framebuffer", "normal", "panic", "stale-key", "unexpected-fault", "r02", "r02-permissions", "r02-shared", "r02-storage", "r03", "r03-recovery", "r03-network", "r03-dual-discovery", "r03-dual-grant", "r03-dual-execute", "r03-dual-exchange", "r03-dual-service", "r03-dual-nic-retire", "r03-dual-nic-dma-retire", "r03-dual-nic-restart", "r03-dual-nic-dma-restart"}
     if boot_chain:
         modes = {"r03-kernel-v1", "r03-kernel-v2", "r03-boot-recovery"}
     if manifest.get("mode") not in modes:
@@ -59,6 +59,9 @@ def verify_artifacts(build_dir: Path, *, boot_chain: bool = False) -> dict:
 
 
 def verify_transcript(raw: str, manifest: dict, nonce: str, returncode: int, timed_out: bool, storage_case=None) -> list[dict]:
+    if manifest.get("mode") == "r04-input-client":
+        from input_verify import verify
+        return verify(raw,manifest,nonce,returncode,timed_out)
     if manifest.get("mode") == "r04-display-service":
         from display_verify import verify
         return verify(raw,manifest,nonce,returncode,timed_out)
@@ -205,7 +208,7 @@ def execute(build_dir: Path, evidence: Path, qemu: str, code: Path, variables: P
             timeout: int = 30, storage: Path | None = None, storage_case: str | None = None) -> dict:
     build_dir, evidence = build_dir.resolve(), evidence.resolve()
     manifest = verify_artifacts(build_dir)
-    if manifest["mode"] in {"r04-framebuffer", "r04-display-service", "r04-keyboard", "r04-keyboard-irq"}:
+    if manifest["mode"] in {"r04-framebuffer", "r04-display-service", "r04-keyboard", "r04-keyboard-irq", "r04-input-client"}:
         raise ValueError("framebuffer requires independent QMP screen witness")
     storage_before = None
     if manifest["mode"] == "r02-storage":

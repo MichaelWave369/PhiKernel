@@ -391,7 +391,7 @@ fn apic_read(offset:usize)->u32 {
 fn keyboard_isr()->bool {apic_read(0x100+(KBD_VECTOR as usize/32)*16)&(1<<(KBD_VECTOR%32))!=0}
 fn keyboard_irr()->bool {apic_read(0x200+(KBD_VECTOR as usize/32)*16)&(1<<(KBD_VECTOR%32))!=0}
 pub fn keyboard_irq_start() {
-    if crate::MODE!="r04-keyboard-irq" || KBD_ARMED.load(Ordering::SeqCst)
+    if !matches!(crate::MODE,"r04-keyboard-irq" | "r04-input-client") || KBD_ARMED.load(Ordering::SeqCst)
         || KBD_RECEIVED.load(Ordering::SeqCst)!=0 || KBD_CONSUMED.load(Ordering::SeqCst)!=0 {
         fail("R04_KBD_IRQ_STATE");
     }
@@ -416,7 +416,15 @@ pub fn keyboard_irq_start() {
 }
 #[no_mangle]
 extern "efiapi" fn phi_keyboard_irq_rust(frame:*mut ExceptionFrame) {
-    if !KBD_ARMED.load(Ordering::SeqCst) || !keyboard_isr() || unsafe{(*frame).cs}&3!=0 {
+    if unsafe{(*frame).cs}&3!=0 {fail("R04_KBD_IRQ_IDENTITY");}
+    keyboard_irq_capture();
+}
+pub fn keyboard_client_apic() {
+    if crate::MODE!="r04-input-client" {fail("R04_INPUT_APIC");}
+    APIC_BASE.store(0xfee00000,Ordering::SeqCst);
+}
+pub fn keyboard_irq_capture() {
+    if !KBD_ARMED.load(Ordering::SeqCst) || !keyboard_isr() {
         fail("R04_KBD_IRQ_IDENTITY");
     }
     let status=unsafe{io::in8(0x64)};
@@ -429,15 +437,19 @@ extern "efiapi" fn phi_keyboard_irq_rust(frame:*mut ExceptionFrame) {
     if keyboard_isr() {fail("R04_KBD_IRQ_EOI");}
     KBD_RECEIVED.store(index+1,Ordering::SeqCst);
 }
-pub fn keyboard_irq_receive(deadline:u64)->u8 {
-    loop {
+pub fn keyboard_irq_pop()->Option<u8> {
         let index=KBD_CONSUMED.load(Ordering::SeqCst);
         if index<KBD_RECEIVED.load(Ordering::SeqCst) {
             let packed=KBD_BYTES[index].load(Ordering::SeqCst);
             KBD_CONSUMED.store(index+1,Ordering::SeqCst);
             emit("keyboard_irq_byte",format_args!(",\"index\":{},\"vector\":49,\"scan\":{},\"status\":{},\"isr\":true,\"eoi_clear\":true",index,packed&255,packed>>8));
-            return (packed&255) as u8;
+            return Some((packed&255) as u8);
         }
+        None
+}
+pub fn keyboard_irq_receive(deadline:u64)->u8 {
+    loop {
+        if let Some(scan)=keyboard_irq_pop(){return scan;}
         if input_clock_now()>=deadline {fail("R04_KBD_IRQ_TIMEOUT");}
         input_clock_wait();
     }

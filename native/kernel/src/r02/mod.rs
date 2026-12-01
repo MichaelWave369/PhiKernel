@@ -3,6 +3,7 @@ pub(crate) mod arch;
 mod memory;
 mod runtime;
 mod display_runtime;
+mod input_runtime;
 mod storage;
 use crate::{emit, fail};
 use core::{arch::asm, mem::MaybeUninit};
@@ -14,7 +15,7 @@ static mut RUNTIME: MaybeUninit<runtime::Runtime> = MaybeUninit::uninit();
 static mut RUNNING: bool = false;
 
 pub fn enter_display(map: MemoryMap<'static>, layout: phikernel_native::framebuffer::Layout, nonce: &[u8]) -> ! {
-    display_runtime::capture(layout,nonce);
+    if crate::MODE=="r04-input-client" {input_runtime::capture(layout,nonce);} else {display_runtime::capture(layout,nonce);}
     enter(map)
 }
 
@@ -32,6 +33,7 @@ pub fn enter(map: MemoryMap<'static>) -> ! {
 extern "efiapi" fn phi2_main_rust() -> ! {
     let map = unsafe { (*core::ptr::addr_of!(BOOT_MAP)).unwrap() };
     if crate::MODE == "r04-display-service" { display_runtime::start(map); }
+    if crate::MODE == "r04-input-client" { input_runtime::start(map); }
     #[cfg(phikernel_r03)]
     if crate::MODE.starts_with("r03") { crate::r03::start(map); }
     // SAFETY: CPU0, interrupts disabled; this allocation is initialized exactly once.
@@ -120,6 +122,7 @@ extern "efiapi" fn phi2_trap_rust(frame: *mut arch::Frame, root: u64) -> *const 
     #[cfg(phikernel_r03)]
     if crate::MODE.starts_with("r03") { return crate::r03::trap(frame,root,address); }
     if crate::MODE == "r04-display-service" { return display_runtime::trap(frame,root,address); }
+    if crate::MODE == "r04-input-client" { return input_runtime::trap(frame,root); }
     if unsafe { RUNNING } {
         let runtime = unsafe { &mut *core::ptr::addr_of_mut!(RUNTIME).cast::<runtime::Runtime>() };
         return runtime.trap(frame, root, address);

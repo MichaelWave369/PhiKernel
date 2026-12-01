@@ -68,15 +68,16 @@ class Qmp:
     def close(self):
         self.f.close(); self.s.close()
 
-def qualify(out,qemu,code,variables,*,display_service=False,keyboard=False,keyboard_irq=False):
+def qualify(out,qemu,code,variables,*,display_service=False,keyboard=False,keyboard_irq=False,input_client=False):
     out=out.resolve()
     if out.exists() or not out.is_relative_to(NATIVE/"out"): raise ValueError("fresh native/out required")
     out.mkdir(parents=True)
     destination=out/"display"
     if keyboard_irq and keyboard: raise ValueError("mixed keyboard profiles")
-    keyboard=keyboard or keyboard_irq
+    if input_client and (keyboard or keyboard_irq or display_service): raise ValueError("mixed input profiles")
+    keyboard=keyboard or keyboard_irq or input_client
     if keyboard and display_service: raise ValueError("mixed display profiles")
-    build(destination,"r04-keyboard-irq" if keyboard_irq else "r04-keyboard" if keyboard else "r04-display-service" if display_service else "r04-framebuffer",reproducible=True,require_clean=True)
+    build(destination,"r04-input-client" if input_client else "r04-keyboard-irq" if keyboard_irq else "r04-keyboard" if keyboard else "r04-display-service" if display_service else "r04-framebuffer",reproducible=True,require_clean=True)
     manifest=verify_artifacts(destination)
     evidence=out/"display-run"; evidence.mkdir()
     nonce=secrets.token_hex(16)
@@ -124,6 +125,7 @@ def qualify(out,qemu,code,variables,*,display_service=False,keyboard=False,keybo
                     record["input_challenge"]=digits; record["before_screen_sha256"]=digest(before); record["host_input"]=[]
                     client.call("cont")
                     for index,key in enumerate(digits):
+                        if input_client: await_event("input_wait",index+1)
                         for down in (True,False):
                             event={"type":"key","data":{"down":down,"key":{"type":"qcode","data":key}}}
                             client.call("input-send-event",{"events":[event]})
@@ -139,7 +141,10 @@ def qualify(out,qemu,code,variables,*,display_service=False,keyboard=False,keybo
                 events=verify_transcript(raw,manifest,nonce,code_result,False)
                 if keyboard:
                     from keyboard_verify import verify_keyboard
-                    if keyboard_irq:
+                    if input_client:
+                        from input_verify import verify_input
+                        verify_input(events,digits,record["host_input"])
+                    elif keyboard_irq:
                         from keyboard_verify import verify_keyboard_irq
                         verify_keyboard_irq(events[-23:],digits,record["host_input"])
                     else:
@@ -165,5 +170,6 @@ if __name__=="__main__":
     p.add_argument("--display-service",action="store_true")
     p.add_argument("--keyboard",action="store_true")
     p.add_argument("--keyboard-irq",action="store_true")
+    p.add_argument("--input-client",action="store_true")
     a=p.parse_args()
-    print(qualify(a.out,a.qemu,a.ovmf_code,a.ovmf_vars,display_service=a.display_service,keyboard=a.keyboard,keyboard_irq=a.keyboard_irq)["status"])
+    print(qualify(a.out,a.qemu,a.ovmf_code,a.ovmf_vars,display_service=a.display_service,keyboard=a.keyboard,keyboard_irq=a.keyboard_irq,input_client=a.input_client)["status"])
