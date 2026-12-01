@@ -36,7 +36,7 @@ def rgb(x,y,w,h,nonce):
     if 48**2<=dx*dx+dy*dy<=58**2 or dx<=6 and dy<=79: return 0x36bca0
     return 0x1c3445 if 144<=x<w-16 and 72<=y<h-52 else 0x10202d
 
-def verify_screen(raw,e,nonce,*,display_service=False, digits=None):
+def verify_screen(raw,e,nonce,*,display_service=False, digits=None, pointer=None):
     validate_layout(e)
     if not re.fullmatch("[0-9a-f]{32}",nonce): raise ValueError("bad screen nonce")
     m=re.match(rb"P6\n([0-9]+) ([0-9]+)\n255\n",raw)
@@ -45,10 +45,13 @@ def verify_screen(raw,e,nonce,*,display_service=False, digits=None):
         raise ValueError("invalid PPM dimensions or size")
     if digits is not None and (not re.fullmatch("[0-9]{6}",digits) or display_service):
         raise ValueError("invalid keyboard screen challenge")
+    if pointer is not None and (digits is not None or display_service): raise ValueError("mixed screenshot profiles")
+    from pointer_verify import pointer_pixel,validate_pointer_state
+    if pointer is not None: validate_pointer_state(pointer,w,h)
     from keyboard_verify import input_pixel
     data=memoryview(raw)[m.end():]
     for y in range(h):
-        row=b"".join((input_pixel(x,y,digits,rgb(x,y,w,h,nonce)) if digits is not None else 0xe8ad55 if display_service and 160<=x<256 and 192<=y<228 else rgb(x,y,w,h,nonce)).to_bytes(3,"big") for x in range(w))
+        row=b"".join((pointer_pixel(x,y,pointer,rgb(x,y,w,h,nonce)) if pointer is not None else input_pixel(x,y,digits,rgb(x,y,w,h,nonce)) if digits is not None else 0xe8ad55 if display_service and 160<=x<256 and 192<=y<228 else rgb(x,y,w,h,nonce)).to_bytes(3,"big") for x in range(w))
         if data[y*w*3:(y+1)*w*3]!=row:
             raise ValueError("visible framebuffer mismatch at row "+str(y))
 
@@ -68,16 +71,17 @@ class Qmp:
     def close(self):
         self.f.close(); self.s.close()
 
-def qualify(out,qemu,code,variables,*,display_service=False,keyboard=False,keyboard_irq=False,input_client=False):
+def qualify(out,qemu,code,variables,*,display_service=False,keyboard=False,keyboard_irq=False,input_client=False,pointer=False):
     out=out.resolve()
     if out.exists() or not out.is_relative_to(NATIVE/"out"): raise ValueError("fresh native/out required")
     out.mkdir(parents=True)
     destination=out/"display"
+    if pointer and (keyboard or keyboard_irq or input_client or display_service): raise ValueError("mixed pointer profiles")
     if keyboard_irq and keyboard: raise ValueError("mixed keyboard profiles")
     if input_client and (keyboard or keyboard_irq or display_service): raise ValueError("mixed input profiles")
     keyboard=keyboard or keyboard_irq or input_client
     if keyboard and display_service: raise ValueError("mixed display profiles")
-    build(destination,"r04-input-client" if input_client else "r04-keyboard-irq" if keyboard_irq else "r04-keyboard" if keyboard else "r04-display-service" if display_service else "r04-framebuffer",reproducible=True,require_clean=True)
+    build(destination,"r04-pointer" if pointer else "r04-input-client" if input_client else "r04-keyboard-irq" if keyboard_irq else "r04-keyboard" if keyboard else "r04-display-service" if display_service else "r04-framebuffer",reproducible=True,require_clean=True)
     manifest=verify_artifacts(destination)
     evidence=out/"display-run"; evidence.mkdir()
     nonce=secrets.token_hex(16)
@@ -116,6 +120,27 @@ def qualify(out,qemu,code,variables,*,display_service=False,keyboard=False,keybo
                         time.sleep(.01)
                     raise ValueError("no live "+name+" witness")
                 digits=None
+                pointer_state=None
+                if pointer:
+                    from pointer_verify import host_steps,apply_step
+                    initial=await_event("pointer_ready")
+                    client=Qmp(qmp); client.call("stop")
+                    pointer_state={k:initial[k] for k in ("x","y","down","clicks")}
+                    before=evidence/"before.ppm"; client.call("screendump",{"filename":str(before)})
+                    verify_screen(before.read_bytes(),initial,nonce,pointer=pointer_state)
+                    record["before_screen_sha256"]=digest(before); record["pointer_steps"]=host_steps(); record["host_input"]=[];record["pointer_screens"]=[]
+                    for index,step in enumerate(record["pointer_steps"]):
+                        client.call("cont")
+                        from pointer_verify import qmp_events
+                        sent=qmp_events(step);client.call("input-send-event",{"events":sent});record["host_input"].append(sent)
+                        observed=await_event("pointer_event",index+1)
+                        pointer_state=apply_step(pointer_state,step,initial["width"],initial["height"])
+                        if observed["index"]!=index or any(observed[k]!=value for k,value in pointer_state.items()): raise ValueError("live pointer mismatch")
+                        client.call("stop")
+                        captured=evidence/f"pointer-{index}.ppm";client.call("screendump",{"filename":str(captured)})
+                        verify_screen(captured.read_bytes(),initial,nonce,pointer=pointer_state)
+                        record["pointer_screens"].append({"index":index,"sha256":digest(captured)})
+                    client.call("cont")
                 if keyboard:
                     initial=await_event("keyboard_ready")
                     client=Qmp(qmp); client.call("stop")
@@ -149,7 +174,10 @@ def qualify(out,qemu,code,variables,*,display_service=False,keyboard=False,keybo
                         verify_keyboard_irq(events[-23:],digits,record["host_input"])
                     else:
                         verify_keyboard(events[-9:], digits, record["host_input"])
-                verify_screen(screen.read_bytes(),events[-1],nonce,display_service=display_service,digits=digits)
+                if pointer:
+                    from pointer_verify import verify_pointer
+                    verify_pointer(events[-8:],record["pointer_steps"],record["host_input"])
+                verify_screen(screen.read_bytes(),events[-1],nonce,display_service=display_service,digits=digits,pointer=pointer_state)
                 verify_artifacts(destination)
                 record.update(status="EMULATION_VERIFIED",returncode=code_result,events=events,screen_sha256=digest(screen),serial_sha256=digest(serial))
             except Exception as exc:
@@ -171,5 +199,6 @@ if __name__=="__main__":
     p.add_argument("--keyboard",action="store_true")
     p.add_argument("--keyboard-irq",action="store_true")
     p.add_argument("--input-client",action="store_true")
+    p.add_argument("--pointer",action="store_true")
     a=p.parse_args()
-    print(qualify(a.out,a.qemu,a.ovmf_code,a.ovmf_vars,display_service=a.display_service,keyboard=a.keyboard,keyboard_irq=a.keyboard_irq,input_client=a.input_client)["status"])
+    print(qualify(a.out,a.qemu,a.ovmf_code,a.ovmf_vars,display_service=a.display_service,keyboard=a.keyboard,keyboard_irq=a.keyboard_irq,input_client=a.input_client,pointer=a.pointer)["status"])

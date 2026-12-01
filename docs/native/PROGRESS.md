@@ -129,3 +129,7 @@ reference milestone, not removal of later acceptance requirements.
 ### Protected input candidate
 
 #76 exact head 35475b2557da1086b11e12a34211b3ac3268033d merged f6f592daf8270606878abfbad397dda027bfc9f0; PR native 46567788632 and main native 46569109017, main Python 46569108991 passed all 70 gates. Separate 71st candidate r04-input-client combines IRQ1 and R0.2 owned user contexts, owner-bound input and drawing capabilities, blocked wait, validated copy, actual unauthorized port #GP, glyph request, revocation and resource reclamation. No general focus manager, signed input server, mouse, desktop or hardware claim. CI pending.
+
+### Protected input checkpoint and pointer candidate
+
+#77 exact head be721d1c70b7de8470715e0a80eb64e882bad04c merged fb4baf822590ce85135cdeb801f55e4d26da01e0; native PR 46581790837 and main 46583519447, Python main 46583519309 passed all 71 gates. Separate 72nd candidate r04-pointer exercises actual QEMU PS/2 relative mouse packets, signed deltas, cursor background restoration, bounds, press/release and click count, and independent before/each-step/final screenshots with fresh post-ready host challenges. Timer-paced supervisor polling first; no mouse IRQ or user-space pointer delivery yet. Pending exact-head CI.

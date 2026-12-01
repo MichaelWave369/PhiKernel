@@ -353,7 +353,7 @@ pub fn timer_probe() {
 
 /** Reuse the already-qualified owned xAPIC timer for bounded input waits. */
 pub fn input_clock_start() -> u64 {
-    if !matches!(crate::MODE,"r04-keyboard" | "r04-keyboard-irq") || APIC_BASE.load(Ordering::SeqCst) != 0xfee00000 {
+    if !matches!(crate::MODE,"r04-keyboard" | "r04-keyboard-irq" | "r04-pointer") || APIC_BASE.load(Ordering::SeqCst) != 0xfee00000 {
         fail("R04_INPUT_CLOCK");
     }
     unsafe {
