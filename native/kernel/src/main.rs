@@ -5,6 +5,7 @@
 mod arch;
 mod io;
 mod paging;
+mod display;
 mod r02;
 #[cfg(phikernel_r03)]
 mod r03;
@@ -68,6 +69,7 @@ pub extern "efiapi" fn efi_main(image: uefi::Handle, table: *mut uefi::SystemTab
         }
         services
     };
+    let framebuffer = if MODE == "r04-framebuffer" { Some(display::capture(services)) } else { None };
     // Copy only function pointers needed for the retry sequence; no later firmware calls.
     let (get_map, exit_boot) =
         unsafe { ((*services).get_memory_map, (*services).exit_boot_services) };
@@ -132,10 +134,10 @@ pub extern "efiapi" fn efi_main(image: uefi::Handle, table: *mut uefi::SystemTab
     let bytes = unsafe {
         core::slice::from_raw_parts(core::ptr::addr_of!(MEMORY_MAP).cast::<u8>(), map_size)
     };
-    kernel_entry(MemoryMap::new(bytes, stride, version).unwrap_or_else(|_| fail("HANDOFF_MAP")))
+    kernel_entry(MemoryMap::new(bytes, stride, version).unwrap_or_else(|_| fail("HANDOFF_MAP")), framebuffer, nonce.as_bytes())
 }
 
-fn kernel_entry(map: MemoryMap<'static>) -> ! {
+fn kernel_entry(map: MemoryMap<'static>, framebuffer: Option<phikernel_native::framebuffer::Layout>, nonce: &[u8]) -> ! {
     emit(
         "kernel_entry",
         format_args!(",\"firmware_services_available\":false,\"linux_present\":false"),
@@ -168,8 +170,9 @@ fn kernel_entry(map: MemoryMap<'static>) -> ! {
     if extended & (1 << 20) == 0 || basic.edx & (1 << 9) == 0 {
         fail("REFERENCE_CPU_FEATURES");
     }
-    paging::probe(map);
+    paging::probe(map, framebuffer.map(|f| f.base));
     arch::timer_probe();
+    if let Some(layout) = framebuffer { display::render(layout, nonce); }
     emit("ready", format_args!(",\"phase\":\"GENESIS\",\"user_processes\":false,\"hardware_qualified\":false,\"release_qualified\":false"));
     io::exit(0x10)
 }

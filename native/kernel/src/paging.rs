@@ -135,7 +135,7 @@ pub(crate) fn image_pages(mut map: impl FnMut(u64, u64)) {
         }
 }
 
-pub fn probe(map: MemoryMap<'_>) {
+pub fn probe(map: MemoryMap<'_>, framebuffer_base: Option<u64>) {
     arch::install_idt();
     let mut pool = FramePool::<64>::new(
         map.pool_region(64)
@@ -155,6 +155,7 @@ pub fn probe(map: MemoryMap<'_>) {
                     pd,
                     i,
                     (gigabyte as u64 * (1 << 30) + i as u64 * (1 << 21))
+                        | if framebuffer_base.is_some_and(|base| { let addr = gigabyte as u64 * (1 << 30) + i as u64 * (1 << 21); addr >= base && addr < base + 16 * 1024 * 1024 }) { (1 << 3) | (1 << 4) } else { 0 }
                         | PRESENT
                         | WRITE
                         | HUGE
