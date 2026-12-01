@@ -5,7 +5,7 @@ import re
 import subprocess
 from contracts import strict_json
 
-def build_userspace(native: Path, destination: Path):
+def build_userspace(native: Path, destination: Path, *, display=False):
     destination.mkdir(parents=True, exist_ok=True)
     abi = strict_json((native / "contracts/syscall-v1.json").read_text())
     if abi["schema"] != "phikernel.native.syscall.v1":
@@ -21,7 +21,7 @@ def build_userspace(native: Path, destination: Path):
     (destination / "abi.inc").write_text("\n".join(assembly) + "\n")
     obj, binary = destination / "user.o", destination / "user.bin"
     subprocess.run(["as", "--64", "--fatal-warnings", "-I", str(destination), "-o", str(obj),
-                    str(native / "userspace/r02.S")], check=True)
+                    str(native / ("userspace/display.S" if display else "userspace/r02.S"))], check=True)
     relocations = subprocess.check_output(["objdump", "-r", str(obj)],text=True)
     if "R_X86_64_" in relocations:
         raise ValueError("reference user executable must be fully resolved")

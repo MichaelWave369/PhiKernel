@@ -55,6 +55,11 @@ jobs:
           python3 native/tools/framebuffer_suite.py --out native/out/ci-framebuffer \
             --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
             --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
+      - name: Execute isolated ring-3 drawing and direct framebuffer denial
+        run: |
+          python3 native/tools/framebuffer_suite.py --display-service --out native/out/ci-display-service \
+            --ovmf-code /usr/share/OVMF/OVMF_CODE_4M.fd \
+            --ovmf-vars /usr/share/OVMF/OVMF_VARS_4M.fd
       - name: Preserve research image and execution evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -85,6 +90,13 @@ jobs:
             native/out/ci-framebuffer/**/*.ppm
             native/out/ci-framebuffer/**/BOOTX64.EFI
             native/out/ci-framebuffer/**/phikernel.img
+            native/out/ci-display-service/**/*.json
+            native/out/ci-display-service/**/*.log
+            native/out/ci-display-service/**/qemu.stdout
+            native/out/ci-display-service/**/qemu.stderr
+            native/out/ci-display-service/**/*.ppm
+            native/out/ci-display-service/**/BOOTX64.EFI
+            native/out/ci-display-service/**/phikernel.img
 
   continuity-senses-reference:
     runs-on: ubuntu-24.04

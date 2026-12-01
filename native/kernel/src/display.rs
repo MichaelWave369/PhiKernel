@@ -18,7 +18,7 @@ pub fn capture(services: *mut uefi::BootServices) -> Layout {
     if !l.valid() || read(0) != 0x1111_1234 || read(4)&2 == 0 || bar&7 != 0 || u64::from(bar & !15) != l.base { fail("GOP_REFERENCE_APERTURE"); }
     l
 }
-pub fn render(l: Layout, nonce: &[u8]) -> ! {
+pub fn paint(l: Layout, nonce: &[u8]) {
     if !l.valid() || !framebuffer::valid_nonce(nonce) { fail("FRAMEBUFFER_LAYOUT"); }
     for y in 0..l.height {
         for x in 0..l.width {
@@ -34,7 +34,11 @@ pub fn render(l: Layout, nonce: &[u8]) -> ! {
         let p=(l.base+l.offset(x,y).unwrap() as u64) as *const u32;
         if unsafe {core::ptr::read_volatile(p)} & 0xffffff != l.encode(framebuffer::rgb(x,y,l.width,l.height,nonce)) { fail("FRAMEBUFFER_READBACK"); }
     }}
+}
+pub fn ready(l: Layout) -> ! {
     emit("framebuffer_ready",format_args!(",\"base\":{},\"width\":{},\"height\":{},\"stride\":{},\"bytes\":{},\"pixel_format\":{},\"readback\":true,\"owned_cr3\":true,\"firmware_services_available\":false",l.base,l.width,l.height,l.stride,l.bytes,l.pixel_format));
     // Preserve actual visible surface until the host QMP captures it.
     loop { unsafe { core::arch::asm!("cli","hlt",options(nomem,nostack)); } }
 }
+
+pub fn render(l: Layout, nonce: &[u8]) -> ! { paint(l,nonce); ready(l) }
