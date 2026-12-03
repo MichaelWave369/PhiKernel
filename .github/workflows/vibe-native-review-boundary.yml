@@ -6,6 +6,7 @@ on:
       - 'native/tools/vibe_review_witness.py'
       - '.github/workflows/vibe-native-review-boundary.yml'
       - 'docs/native/VIBE_REVIEW_R05C.md'
+      - 'docs/native/VIBE_LEASE_R05D.md'
   push:
     branches: [main]
     paths:
@@ -13,6 +14,7 @@ on:
       - 'native/tools/vibe_review_witness.py'
       - '.github/workflows/vibe-native-review-boundary.yml'
       - 'docs/native/VIBE_REVIEW_R05C.md'
+      - 'docs/native/VIBE_LEASE_R05D.md'
 permissions:
   contents: read
 jobs:
@@ -65,3 +67,5 @@ jobs:
           python native/tools/r03_deps.py --out native/out/vibe-review-dependencies
           cargo +1.91.1 --config native/out/vibe-review-dependencies/cargo-source.toml test --manifest-path native/r03/Cargo.toml --lib --locked --offline --target x86_64-unknown-linux-gnu vibe_review::tests
           cargo +1.91.1 --config native/out/vibe-review-dependencies/cargo-source.toml test --manifest-path native/r03/Cargo.toml --lib --locked --offline --target x86_64-unknown-linux-gnu vibe_review::tests::pinned_phios_vibe_witness -- --ignored --exact
+          cargo +1.91.1 --config native/out/vibe-review-dependencies/cargo-source.toml test --manifest-path native/r03/Cargo.toml --lib --locked --offline --target x86_64-unknown-linux-gnu vibe_lease::tests
+          cargo +1.91.1 --config native/out/vibe-review-dependencies/cargo-source.toml test --manifest-path native/r03/Cargo.toml --lib --locked --offline --target x86_64-unknown-linux-gnu vibe_lease::tests::pinned_phios_vibe_request_lease -- --ignored --exact
