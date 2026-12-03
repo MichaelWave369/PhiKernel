@@ -12,5 +12,6 @@ pub mod irq_routes;
 pub mod net;
 pub mod protocol;
 pub mod vtd_queue;
+pub mod vibe_review;
 #[cfg(test)]
 mod tests;

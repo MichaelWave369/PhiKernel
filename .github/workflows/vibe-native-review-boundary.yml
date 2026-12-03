@@ -1,0 +1,67 @@
+name: Vibe native evidence boundary (host witness only)
+on:
+  pull_request:
+    paths:
+      - 'native/r03/src/**'
+      - 'native/tools/vibe_review_witness.py'
+      - '.github/workflows/vibe-native-review-boundary.yml'
+      - 'docs/native/VIBE_REVIEW_R05C.md'
+  push:
+    branches: [main]
+    paths:
+      - 'native/r03/src/**'
+      - 'native/tools/vibe_review_witness.py'
+      - '.github/workflows/vibe-native-review-boundary.yml'
+      - 'docs/native/VIBE_REVIEW_R05C.md'
+permissions:
+  contents: read
+jobs:
+  pinned-review-witness:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/checkout@v4
+        with:
+          repository: MichaelWave369/PhiOS
+          ref: 883a97a1797ab05ccfda866a2872a9a548a5eca6
+          path: .interop/phios
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: MichaelWave369/Vibe
+          ref: b5a0829b5eb13f342be4c8bfeb4d72213831c237
+          path: .interop/vibe
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Require exact merged producers and install host dependencies
+        run: |
+          test "$(git -C .interop/phios rev-parse HEAD)" = "883a97a1797ab05ccfda866a2872a9a548a5eca6"
+          test "$(git -C .interop/vibe rev-parse HEAD)" = "b5a0829b5eb13f342be4c8bfeb4d72213831c237"
+          python -m pip install -e .interop/phios -e .interop/vibe cryptography==50.0.0
+          rustup toolchain install 1.91.1 --profile minimal
+      - name: Generate actual Vibe and authenticated PhiOS evidence
+        run: |
+          set -euo pipefail
+          witness="$RUNNER_TEMP/vibe-witness"
+          mkdir "$witness"
+          vibec native-contract .interop/vibe/vibe/examples/native_borrow_rust.vibe --out "$witness/contract.txt"
+          vibec cargo-export .interop/vibe/vibe/examples/native_borrow_rust.vibe --out "$witness/project"
+          cargo +1.91.1 build --offline --locked --manifest-path .interop/vibe/native/verifier/Cargo.toml --target-dir "$witness/target"
+          cp "$witness/target/debug/vibe-native-verifier" "$witness/verifier"
+          python native/tools/vibe_review_witness.py --witness "$witness"
+          echo "PHIKERNEL_VIBE_WITNESS_DIR=$witness" >> "$GITHUB_ENV"
+      - name: Verify native Rust boundary with real producer evidence
+        env:
+          RUST_MIN_STACK: "16777216"
+        run: |
+          set -euo pipefail
+          test -n "$PHIKERNEL_VIBE_WITNESS_DIR"
+          python native/tools/r03_deps.py --out native/out/vibe-review-dependencies
+          cargo +1.91.1 --config native/out/vibe-review-dependencies/cargo-source.toml test --manifest-path native/r03/Cargo.toml --lib --locked --offline --target x86_64-unknown-linux-gnu vibe_review::tests
+          cargo +1.91.1 --config native/out/vibe-review-dependencies/cargo-source.toml test --manifest-path native/r03/Cargo.toml --lib --locked --offline --target x86_64-unknown-linux-gnu vibe_review::tests::pinned_phios_vibe_witness -- --ignored --exact
