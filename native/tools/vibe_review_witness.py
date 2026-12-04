@@ -93,6 +93,25 @@ def witness(root):
         (root / filename).write_bytes(bytes.fromhex(receipt[field]))
     (root / "time.bin").write_bytes(struct.pack("<Q", seconds(NOW)))
     (root / "review.json").write_text(json.dumps(receipt, sort_keys=True) + "\n")
+    # Separate ephemeral request signer: never a production execution grant.
+    lease_key = Ed25519PrivateKey.generate()
+    boot = hashlib.sha256(b"ci:single-boot-session").digest()
+    actor = hashlib.sha256(receipt["principal_id"].encode("utf-8")).digest()
+    issued = seconds(NOW)
+    expires = min(issued + 30, seconds(receipt["expires_at"]))
+    lease_body = struct.pack("<8sIIQQQ", b"PHIVLS01", 1, 1, issued, expires, 1)
+    lease_body += b"".join((
+        boot, actor, bytes.fromhex(receipt["receipt_sha256"]),
+        bytes.fromhex(receipt["current_epoch_sha256"]), bytes.fromhex(receipt["policy_sha256"]),
+        hashlib.sha256(artifact).digest(), hashlib.sha256((root / "review.bin").read_bytes()).digest(),
+    ))
+    if len(lease_body) != 264:
+        raise ValueError("unexpected request lease size")
+    (root / "lease.bin").write_bytes(lease_body + lease_key.sign(b"PHI-VIBE-LEASE1\0" + lease_body))
+    (root / "lease.pub").write_bytes(lease_key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
+    (root / "boot.bin").write_bytes(boot)
+    (root / "actor.bin").write_bytes(actor)
+
     revoke = AuthoritativeAuthorityEvent(
         event_id="fixture-revoke", sequence=2, kind=AuthorityEventKind.REVOKE,
         permission=PERMISSION, authority_source="ci:fixture", effective_at=NOW,

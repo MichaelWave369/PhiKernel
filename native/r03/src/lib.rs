@@ -13,5 +13,6 @@ pub mod net;
 pub mod protocol;
 pub mod vtd_queue;
 pub mod vibe_review;
+pub mod vibe_lease;
 #[cfg(test)]
 mod tests;
